@@ -2884,9 +2884,9 @@
     "kuran_boyutu": "İman edip salih ameller işleyenlerin bir ravzada sevinç ve neşe içinde ağırlanacakları müjdelenir.",
     "hayat_dersi": "Yaşadığı haneyi ve çevresini sevgi, zikir ve nezaketle manevi bir ravzaya dönüştürmektir.",
     "ayet_ref": "Rûm Sûresi, 15. Âyet",
-    "paylasildi_mi": false,
-    "paylasim_sayisi": 0,
-    "son_paylasim": null
+    "paylasildi_mi": true,
+    "paylasim_sayisi": 2,
+    "son_paylasim": "2026-12-02 05:32:32"
   },
   {
     "id": 200,
