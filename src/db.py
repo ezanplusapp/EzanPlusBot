@@ -198,6 +198,37 @@ def yayin_gecmisinden_sil(paylasim_id: int) -> bool:
 
 
 
+def son_paylasilan_unique_idler(limit: int = 150, kategori: Optional[str] = None) -> List[str]:
+    """Son paylaşılan içeriklerin kesin unique_id (dua_122, hadis_45, ayet_2_286, kelime_14) kümesini döner."""
+    idler = set()
+    for item in yayin_gecmisi_yukle():
+        if kategori and item.get("kategori") != kategori:
+            continue
+        uid = item.get("unique_id")
+        if uid and isinstance(uid, str):
+            idler.add(uid.strip())
+
+    try:
+        with baglanti_al() as con:
+            if kategori:
+                cur = con.execute(
+                    "SELECT DISTINCT unique_id FROM paylasimlar WHERE durum IN ('yayinlandi', 'zamanlandi') AND kategori = ? AND unique_id IS NOT NULL ORDER BY id DESC LIMIT ?",
+                    (kategori, limit),
+                )
+            else:
+                cur = con.execute(
+                    "SELECT DISTINCT unique_id FROM paylasimlar WHERE durum IN ('yayinlandi', 'zamanlandi') AND unique_id IS NOT NULL ORDER BY id DESC LIMIT ?",
+                    (limit,),
+                )
+            for row in cur.fetchall():
+                if row[0]:
+                    idler.add(str(row[0]).strip())
+    except Exception:
+        pass
+
+    return sorted(list(idler))
+
+
 def son_paylasilan_kaynaklar(limit: int = 90, kategori: Optional[str] = None) -> List[str]:
     """Son paylaşılan ayet/hadis/dua/kelime kaynaklarını döner (hem SQLite hem JSON geçmişinden)."""
     kaynaklar = set()
@@ -364,26 +395,40 @@ def durum_guncelle(
             if k:
                 yayin_gecmisi_kaydet(k)
                 kat = k.get("kategori")
+                uid = str(k.get("unique_id") or "").strip()
                 if kat == "ayet":
                     from . import kuran_db
-                    kaynak_str = k.get("kaynak") or k.get("baslik") or ""
-                    cozum = kuran_db.ayet_anahtari_cozumle(kaynak_str)
+                    m_uid = None
+                    if uid.startswith("ayet_"):
+                        parcalar = uid.split("_")
+                        if len(parcalar) == 3 and parcalar[1].isdigit() and parcalar[2].isdigit():
+                            m_uid = (int(parcalar[1]), int(parcalar[2]))
+                    cozum = m_uid or kuran_db.ayet_anahtari_cozumle(k.get("kaynak") or k.get("baslik") or "")
                     if cozum:
                         kuran_db.ayeti_paylasildi_isaretle(cozum[0], cozum[1])
                 elif kat == "hadis":
                     from . import hadis_db
-                    hadis_db.hadisi_paylasildi_isaretle_metin(
-                        baslik=k.get("baslik"),
-                        kaynak=k.get("kaynak"),
-                        metin=k.get("turkce_metin"),
-                    )
+                    if uid.startswith("hadis_") and uid.split("_", 1)[1].isdigit():
+                        hadis_db.hadisi_paylasildi_isaretle(int(uid.split("_", 1)[1]))
+                    else:
+                        hadis_db.hadisi_paylasildi_isaretle_metin(
+                            baslik=k.get("baslik"),
+                            kaynak=k.get("kaynak"),
+                            metin=k.get("turkce_metin"),
+                        )
                 elif kat == "dua":
                     from . import dua_db
-                    dua_db.duayi_paylasildi_isaretle_baslik(k.get("baslik") or k.get("kaynak") or "")
+                    if uid.startswith("dua_") and uid.split("_", 1)[1].isdigit():
+                        dua_db.duayi_paylasildi_isaretle(int(uid.split("_", 1)[1]))
+                    else:
+                        dua_db.duayi_paylasildi_isaretle_baslik(k.get("baslik") or k.get("kaynak") or "")
                 elif kat == "kelime":
                     from . import kelime_db
-                    kavram = k.get("baslik", "").replace("Kur'an Sözlüğü •", "").strip()
-                    kelime_db.kelimeyi_paylasildi_isaretle_kavram(kavram)
+                    if uid.startswith("kelime_") and uid.split("_", 1)[1].isdigit():
+                        kelime_db.kelimeyi_paylasildi_isaretle(int(uid.split("_", 1)[1]))
+                    else:
+                        kavram = k.get("baslik", "").replace("Kur'an Sözlüğü •", "").strip()
+                        kelime_db.kelimeyi_paylasildi_isaretle_kavram(kavram)
         except Exception as e:
             log.warning(f"JSON yayın geçmişi veya külliyat kaydedilemedi: {e}")
     elif yeni_durum == "yayindan_kaldirildi":

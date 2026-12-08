@@ -90,18 +90,34 @@ def duayi_paylasildi_isaretle(dua_id: int):
         log.warning(f"Dua paylaşıldı işaretlenemedi: {e}")
 
 
+def _dua_baslik_norm(metin: str) -> str:
+    """'Hazreti Nûh' ile 'Hz. Nûh' gibi kısaltma genişletmelerini ortak forma indirger."""
+    if not metin:
+        return ""
+    import re
+    s = metin.strip().lower()
+    s = re.sub(r"\bhazreti\b", "hz.", s)
+    s = re.sub(r"\bhz\b(?!\.)", "hz.", s)
+    s = s.replace("sallallahu aleyhi vesellem", "s.a.v.").replace("aleyhisselam", "a.s.")
+    s = re.sub(r"\s+", " ", s)
+    return s.strip()
+
+
 def duayi_paylasildi_isaretle_baslik(baslik_veya_kaynak: str):
     """Dua başlığı veya kaynak referansıyla duayı paylaşıldı olarak işaretler."""
     if not baslik_veya_kaynak:
         return
     import datetime
     dualar = dualari_yukle()
-    hedef = baslik_veya_kaynak.strip().lower()
+    hedef = _dua_baslik_norm(baslik_veya_kaynak)
+    if hedef.startswith("dua_") and hedef.split("_", 1)[1].isdigit():
+        duayi_paylasildi_isaretle(int(hedef.split("_", 1)[1]))
+        return
     degisti = False
     for d in dualar:
-        b = d.get("dua_basligi", "").strip().lower()
-        k = d.get("kaynak_ref", "").strip().lower()
-        if b == hedef or k == hedef or hedef in b or b in hedef:
+        b = _dua_baslik_norm(d.get("dua_basligi", ""))
+        k = _dua_baslik_norm(d.get("kaynak_ref", ""))
+        if b == hedef or k == hedef or (len(hedef) >= 6 and (hedef in b or b in hedef)):
             d["paylasildi_mi"] = True
             d["paylasim_sayisi"] = d.get("paylasim_sayisi", 0) + 1
             d["son_paylasim"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -116,24 +132,62 @@ def duayi_paylasildi_isaretle_baslik(baslik_veya_kaynak: str):
             log.warning(f"Dua paylaşıldı kaydedilemedi: {e}")
 
 
+_DUA_ALTIN_TEMA_KELIMELERI = (
+    "tevbe", "tövbe", "istiğfar", "mağfiret", "bağışla", "affet", "arın",
+    "rızık", "borç", "bereket", "helal", "kanaat", "fakirlik",
+    "merhamet", "kolaylaştır", "ferah", "inşirah", "huzur", "kalp", "kalb",
+    "şifa", "hastalık", "ağrı", "korku", "sığın", "koru", "hasbünallah", "vekil",
+)
+
+
+def _dua_etkilesim_puani(d: Dict[str, Any]) -> int:
+    """Kısa (<=17 sn) ve 4 altın temaya dokunan dualara öncelik puanı verir."""
+    anlam = (d.get("turkce_anlam") or "").lower()
+    baslik = (d.get("dua_basligi") or "").lower()
+    hali = (d.get("ruh_hali") or "").lower()
+    birlesik = f"{baslik} {hali} {anlam}"
+    ks = len(anlam.split())
+    puan = 0
+    if 6 <= ks <= 24:
+        puan += 40
+    elif 25 <= ks <= 28:
+        puan += 25
+    eslesme = sum(1 for k in _DUA_ALTIN_TEMA_KELIMELERI if k in birlesik)
+    puan += min(60, eslesme * 12)
+    return puan
+
+
 def gunun_duasini_sec(
     ruh_hali: Optional[str] = None,
     haric_tutulanlar: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Ruh hâline uygun veya rastgele tescilli bir dua seçer.
-    Paylaşılmamış olanlara öncelik verir ve son paylaşılanları (haric_tutulanlar) eler.
+    Paylaşılmamış olanlara, <= 28 kelimelik ideal süreye ve 4 altın temaya öncelik verir;
+    son paylaşılanları hem unique_id (dua_122) hem normalize başlık/kaynak bazında kesin eler.
     """
     dualar = dualari_yukle()
     if not dualar:
         return None
 
-    haric_set = {h.strip().lower() for h in (haric_tutulanlar or []) if h}
+    haric_set = {_dua_baslik_norm(h) for h in (haric_tutulanlar or []) if h}
+    haric_uid_set = set(db.son_paylasilan_unique_idler(limit=150, kategori="dua"))
+    for h in (haric_tutulanlar or []):
+        if h and str(h).strip().lower().startswith("dua_"):
+            haric_uid_set.add(str(h).strip().lower())
+
+    def _haric_mi(d: Dict[str, Any]) -> bool:
+        uid = f"dua_{d.get('id')}".lower()
+        if uid in haric_uid_set:
+            return True
+        b_norm = _dua_baslik_norm(d.get("dua_basligi", ""))
+        k_norm = _dua_baslik_norm(d.get("kaynak_ref", ""))
+        return (b_norm in haric_set) or (k_norm in haric_set)
 
     # 1. Ruh hâli filtresi
     adaylar = []
     if ruh_hali:
-        ruh_kelimeleri = [k.lower() for k in ruh_hali.replace("/", " ").replace("-", " ").split() if len(k) >= 3]
+        ruh_kelimeleri = [k.lower() for k in ruh_hali.replace("/", " ").replace("-", " ").replace(",", " ").split() if len(k) >= 3]
         for d in dualar:
             d_hali = d.get("ruh_hali", "").lower()
             d_baslik = d.get("dua_basligi", "").lower()
@@ -144,33 +198,41 @@ def gunun_duasini_sec(
     if not adaylar:
         adaylar = list(dualar)
 
-    # 2. Hariç tutulanları filtrele
-    if haric_set:
-        temiz_adaylar = [
-            d for d in adaylar
-            if d.get("dua_basligi", "").strip().lower() not in haric_set
-            and d.get("kaynak_ref", "").strip().lower() not in haric_set
-        ]
-        if temiz_adaylar:
-            adaylar = temiz_adaylar
+    # 2. Hariç tutulanları kesin filtrele (unique_id + normalize başlık/kaynak)
+    temiz_adaylar = [d for d in adaylar if not _haric_mi(d)]
+    if temiz_adaylar:
+        adaylar = temiz_adaylar
 
-    # 3. Paylaşılmamış olanlara öncelik ver (paylasildi_mi == False)
-    henuz_paylasilmamis = [d for d in adaylar if not d.get("paylasildi_mi", False)]
+    # 2.5 İdeal video süresi filtresi (<= 28 Türkçe kelime -> ~8-17 sn altın tutunma bandı)
+    kisa_adaylar = [d for d in adaylar if len((d.get("turkce_anlam") or "").split()) <= 28]
+    if kisa_adaylar:
+        adaylar = kisa_adaylar
+
+    # 3. Paylaşılmamış olanlara öncelik ver (paylasildi_mi == False ve bot.db geçmişinde olmayan)
+    henuz_paylasilmamis = [d for d in adaylar if not d.get("paylasildi_mi", False) and not _haric_mi(d)]
     if henuz_paylasilmamis:
-        return random.choice(henuz_paylasilmamis)
+        henuz_paylasilmamis.sort(key=_dua_etkilesim_puani, reverse=True)
+        return random.choice(henuz_paylasilmamis[: min(10, len(henuz_paylasilmamis))])
 
     # Eğer seçilen ruh halinde paylaşılmamış dua kalmadıysa ama genel havuzda varsa, ruh hali kısıtını kaldır
     genel_paylasilmamis = [
         d for d in dualar
         if not d.get("paylasildi_mi", False)
-        and d.get("dua_basligi", "").strip().lower() not in haric_set
-        and d.get("kaynak_ref", "").strip().lower() not in haric_set
+        and not _haric_mi(d)
+        and len((d.get("turkce_anlam") or "").split()) <= 28
+    ] or [
+        d for d in dualar
+        if not d.get("paylasildi_mi", False)
+        and not _haric_mi(d)
     ]
     if genel_paylasilmamis:
         log.info(f"'{ruh_hali}' kategorisinde paylaşılmamış dua kalmadı. Genel sıfır paylaşımlı dua havuzundan seçiliyor.")
-        return random.choice(genel_paylasilmamis)
+        genel_paylasilmamis.sort(key=_dua_etkilesim_puani, reverse=True)
+        return random.choice(genel_paylasilmamis[: min(12, len(genel_paylasilmamis))])
 
-    # 4. Hepsi paylaşılmışsa en az paylaşılanlardan seç
-    min_paylasim = min(d.get("paylasim_sayisi", 1) for d in adaylar)
-    en_az_paylasilanlar = [d for d in adaylar if d.get("paylasim_sayisi", 1) == min_paylasim]
-    return random.choice(en_az_paylasilanlar)
+    # 4. Hepsi paylaşılmışsa en az paylaşılanlardan seç (son paylaşılanlar yine hariç)
+    havuz = [d for d in dualar if not _haric_mi(d)] or adaylar
+    min_paylasim = min(d.get("paylasim_sayisi", 1) for d in havuz)
+    en_az_paylasilanlar = [d for d in havuz if d.get("paylasim_sayisi", 1) == min_paylasim]
+    en_az_paylasilanlar.sort(key=_dua_etkilesim_puani, reverse=True)
+    return random.choice(en_az_paylasilanlar[: min(10, len(en_az_paylasilanlar))])

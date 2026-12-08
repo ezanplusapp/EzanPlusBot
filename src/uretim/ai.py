@@ -58,20 +58,24 @@ def yasakli_ifadeleri_temizle(metin: str) -> str:
     temiz = re.sub(r"[ \t]+", " ", temiz)
     return temiz.strip()
 
-# İlham Verici İslami Temalar (Her üretimde rastgele seçilir veya parametre olarak verilir)
+# 60 Günlük Sosyal Medya Veri Analiziyle Doğrulanmış 4 Altın Tema Kümesi
 TEMALAR = [
-    "Zorluk ve Kolaylık (İnşirah, Sabır)",
-    "Huzur, Tevekkül ve İç Ferahlığı",
-    "Şükür ve Nimetin Kıymeti",
-    "Tövbe, İstiğfar ve Allah'ın Sonsuz Merhameti",
-    "Dua ve İcabet (Rabbe Yakınlık)",
-    "Güzel Ahlak, Nezaket ve İyilik",
-    "Namazın Önemi ve Kalbe Etkisi",
-    "Anne-Baba Hakkı ve Sıla-i Rahim",
-    "İnfak, Sadaka ve Cömertlik",
-    "Dünya Hayatının Geçiciliği ve Ahiret Bilinci",
-    "Kardeşlik ve Birlik",
-    "Doğruluk, Emanet ve Güvenilirlik",
+    # 1. Küme: Tevbe, İstiğfar ve Kalp Arınması
+    "Tevbe, İstiğfar ve Allah'ın Günahları Örten Sonsuz Merhameti",
+    "Kalp Arınması, Mağfiret ve Yeni Bir Başlangıç Umudu",
+    "Rabb'in Rahmet Kapısı ve Ümitsizliğe Düşmemek",
+    # 2. Küme: Rızık, Borçtan Kurtuluş ve Bereket
+    "Helal Rızık, Bereket, Kanaat ve Geçim Kolaylığı",
+    "Rızık Endişesine Karşı Tevekkül ve Şükür Bereketi",
+    "İnfak, Cömertlik ve Malı Bereketlendiren İyilik",
+    # 3. Küme: Sosyal Merhamet, Kolaylık ve Az Amelle Büyük Müjde
+    "Merhamet, Yoksula ve Mazluma Yardım, Kalp Kırmamak",
+    "Zorlukla Beraber Kolaylık (İnşirah, Sabır ve Müjde)",
+    "Güzel Ahlak, Tebessüm, Kolaylaştırmak ve Kardeşlik",
+    # 4. Küme: Somut Anlık Sığınma, Şifa ve İç Ferahlığı
+    "Darlık ve Korku Anında Allah'a Sığınma (Hasbünallâh ve Tevekkül)",
+    "Beden ve Ruh Şifası, Sıkıntıdan Ferahlığa Çıkış",
+    "Kalp Huzuru, Dua İcabeti ve Rabbe Yakınlık",
 ]
 
 # Dini Günler ve Kandiller Takvimi (Özel günlerde temayı otomatik belirler)
@@ -128,7 +132,11 @@ def cuma_ozel_bilgisi(simdi_dt: Optional[Any] = None) -> Optional[tuple[str, str
 
 
 def _cuma_caption_zenginlestir(caption: str, varsayilan_etiketler: List[str]) -> tuple[str, List[str]]:
-    """Cuma gecesi ve Cuma gününde paylaşım (DM/WhatsApp) oranını artıran zarif tebrik notunu ve #hayırlıcumalar etiketini ekler."""
+    """
+    Cuma gecesi ve Cuma gününde paylaşım (DM/WhatsApp) oranını artıran zarif tebrik notunu ve #hayırlıcumalar etiketini ekler.
+    KATI KURAL: Caption tek satır sonu (\\n) ile gelse bile tebrik notu ASLA 1. satıra (YouTube başlık kancasına) yerleşemez;
+    her zaman gövde metninin sonuna, hashtag bloğunun hemen üstüne eklenir.
+    """
     cuma_durum = cuma_ozel_bilgisi()
     if not cuma_durum:
         return caption, varsayilan_etiketler
@@ -138,13 +146,23 @@ def _cuma_caption_zenginlestir(caption: str, varsayilan_etiketler: List[str]) ->
         if "Günü" in unvan
         else "🌹 Cuma gecemiz mübarek, gönlümüz ferah olsun. Sevdiklerinize hayırla gönderebilirsiniz."
     )
-    if "cumamız mübarek" not in caption.lower() and "cuma gecemiz mübarek" not in caption.lower():
-        # Hashtag satırından hemen önceye zarifçe yerleştir
-        parcalar = caption.rstrip().split("\n\n")
-        if parcalar and any(w.startswith("#") for w in parcalar[-1].split()):
-            caption = "\n\n".join(parcalar[:-1] + [tebrik, parcalar[-1]])
-        else:
-            caption = f"{caption.rstrip()}\n\n{tebrik}"
+    if "cumamız mübarek" not in (caption or "").lower() and "cuma gecemiz mübarek" not in (caption or "").lower():
+        satirlar = [s.rstrip() for s in (caption or "").strip().splitlines()]
+        hashtag_satirlari: List[str] = []
+        while satirlar:
+            son = satirlar[-1].strip()
+            if not son:
+                satirlar.pop()
+                continue
+            kelimeler = son.split()
+            if kelimeler and all(k.startswith("#") for k in kelimeler):
+                hashtag_satirlari.insert(0, son)
+                satirlar.pop()
+            else:
+                break
+        govde = "\n".join(satirlar).strip()
+        parcalar_out = [p for p in (govde, tebrik, "\n".join(hashtag_satirlari).strip()) if p]
+        caption = "\n\n".join(parcalar_out)
     yeni_varsayilan = ["ezanplus", "hayırlıcumalar"] + [e for e in varsayilan_etiketler if e not in ("ezanplus", "hayırlıcumalar")]
     return caption, yeni_varsayilan[:5]
 
@@ -680,9 +698,9 @@ Görevin:
 2) İnsanın kalbine veya manevi bir haline dokunan, sonunda iki nokta üst üste olan 2-4 kelimelik bir çağrı anonsu yazmak ("video_baslik_satir1"). Örn: 'Kalbin daraldığında hatırla:', 'Dünya seni aldattığında bil ki:', 'Ruhun yorulduğunda hatırla:', 'Yalnız hissettiğinde unutma:'. Asla ucuz yapay kancalar ('bu ayet senin için' vb.) yazma! Asla tırnak koyma! Maksimum 30 karakter.
 3) Ayetin mesajından süzülen 2-4 kelimelik derin, manşet gücünde vurucu hakikat cümlesi yazmak ("video_baslik_satir2"). Örn: 'Zorlukla beraber kolaylık var.', 'Gerçek hayat ahirettir.', 'Allah sabredenlerle beraberdir.'. Asla tırnak koyma! Maksimum 32 karakter.
 4) Bu ayetin günlük hayatımıza, iç huzurumuza ve pratik yaşamımıza bakan 2-3 cümlelik çok samimi, bilgece ve kalbe dokunan bir tefekkür dersi yazmak ("tefekkur_notu").
-5) Instagram ve TikTok için profesyonel, yüksek etkileşimli bir açıklama metni hazırlamak ("instagram_caption").
+5) Instagram, Facebook ve YouTube Shorts için yüksek tutundurmalı, samimi bir açıklama metni hazırlamak ("instagram_caption").
    Açıklama yapısı tam olarak şu 6 aşamada olmalıdır:
-   - Çarpıcı açılış sorusu veya cümlesi (Hook)
+   - 1. Satır (Durumsal Özdeşleşme Kancası / Hook): İzleyicinin günlük hayatta yaşadığı gerçek bir duygu veya anla başlayan tek cümlelik çarpıcı giriş (Örn: 'Gece yastığa başını koyduğunda içini daraltan o sessiz yük var ya...', 'Gözlerini yeni bir sabaha yorgun açtığında kalbine fısıldanan bu müjdeyi hatırla...', 'İşlerin düğümlendiğini ve çıkış yolunun daraldığını hissettiğin anda...'). ASLA '...biliyor musunuz?', '...duymuş muydunuz?' veya 'Bu ayet senin için' gibi klişe soru kalıpları kullanma! (Maksimum 85 karakter, tek satır).
    - Tırnak içinde ayet meali ve kaynak (Örn: '...' — Ankebût Sûresi, 45 • Elmalılı Hamdi Yazır Meali)
    - Samimi tefekkür dersi ve hayat rehberi
    - Kaydet 📌 & Paylaş 🕊️ çağrısı
@@ -846,9 +864,9 @@ Sana verilen SAHİH HADİS-İ ŞERİF metnini ve kaynağını ASLA değiştirmey
 Görevin:
 1) Verilen Arapça hadis metninin Latin harfleriyle tam, edebi ve akıcı Türkçe okunuşunu (transkripsiyonunu) yazmak ("arapca_okunus"). Şapkalı harfleri (â, î, û) ve kesmeleri doğru kullan (Örn: Lâ yüldeğu’l-mü’minü min cuhrin vâhıdin merrateyn).
 2) Bu nebevi öğüdün modern hayattaki karşılığı ve bize verdiği pratik ahlaki dersi anlatan 2 cümlelik zarif bir "tefekkur_notu" (Günün Nebevî Öğüdü) yazmak.
-3) Instagram ve Threads için yüksek etkileşimli, samimi, değer katan bir "instagram_caption" hazırlamak.
+3) Instagram, Facebook ve YouTube Shorts için yüksek etkileşimli, samimi, değer katan bir "instagram_caption" hazırlamak.
 Açıklama yapısı:
-- Vurucu ve dikkat çekici açılış cümlesi (Hook)
+- 1. Satır (Durumsal Özdeşleşme Kancası / Hook): İzleyicinin gerçek hayatta yaşadığı somut bir an veya duyguyla başlayan tek satırlık güçlü giriş (Örn: 'Sokakta yardıma muhtaç birini gördüğünde yanından geçip gitmeden önce...', 'Günün koşturmacasında dilinden düşürmeyeceğin iki hafif ama mizanda ağır cümle...', 'Kalbin kırıldığında veya haksızlığa uğradığında insanın içini soğutan o Nebevî ölçü...'). ASLA '...biliyor musunuz?' veya '...duymuş muydunuz?' klişesi kullanma! (Maksimum 85 karakter).
 - Hadis metni ve sahabi râvisi (Asla 'Hz.' veya 'sav.' gibi kısaltmalar kullanma; editoryal zarafet gereği her zaman 'Hazreti' ve 'sallallahu aleyhi vesellem' olarak tam yaz)
 - Kısa hayat dersi / nebevi öğüt
 - Kaydet 📌 & Paylaş 🕊️ çağrısı
@@ -956,14 +974,14 @@ def dua_icerigi_uret(
     Dua metni, Arapçası ve kaynağı %100 tescillidir; halüsinasyon riski sıfırdır.
     """
     haller = [
-        "İç Sıkıntısı ve Daralma Hissi",
-        "Gelecek Endişesi ve Sınav/İş Kaygısı",
-        "Hastalık ve Şifa Talebi",
-        "Şükür ve Sevinç Anı",
-        "Geçim Darlığı ve Helal Rızık Arayışı",
-        "Öfke ve Kararsızlık Durumu",
-        "Tevekkül ve Teslimiyet İhtiyacı",
-        "Tevbe ve Günahlardan Arınma Niyazı",
+        "Tevbe, İstiğfar ve Kalp Arınması Niyazı",
+        "Geçim Darlığı, Borçtan Kurtuluş ve Helal Rızık Bereketi",
+        "İç Sıkıntısı, Daralma ve Kalp Ferahlığı (İnşirah)",
+        "Beden Ağrısı, Hastalık ve Şifa Talebi",
+        "Anlık Korku, Kaygı ve Allah'a Sığınma (Hasbünallâh)",
+        "Merhamet, Af, Mağfiret ve Güzel Akıbet",
+        "Sabah ve Akşam Huzuru, Şükür ve Muhafaza",
+        "İşlerin Kolaylaşması ve Hayırlı Kapıların Açılması",
     ]
     if not ruh_hali:
         dini_gun = dini_gun_bilgisi() or cuma_ozel_bilgisi()
@@ -998,9 +1016,9 @@ Sen Ezan Plus mobil uygulamasının manevi rehberlik ve dua içerik yöneticisis
 Sana verilen Kur'an ve Sünnet'ten tescilli dua metnini ve anlamını ASLA değiştirmeyeceksin.
 Görevin:
 1) Bu duanın insanın kalbine ferahlık veren hikmetini ve ruh hâline dokunan 1-2 cümlelik tefekkür dersini yazmak.
-2) Instagram ve Threads için yüksek etkileşimli, kalbe dokunan bir açıklama metni ("instagram_caption") hazırlamak.
+2) Instagram, Facebook ve YouTube Shorts için yüksek etkileşimli, kalbe dokunan bir açıklama metni ("instagram_caption") hazırlamak.
 Açıklama yapısı:
-- Samimi, içten ve merak uyandıran giriş sorusu / cümlesi (Hook)
+- 1. Satır (Durumsal Özdeşleşme Kancası / Hook): İzleyicinin tam şu an yaşadığı bir hale dokunan samimi tek satırlık giriş (Örn: 'Gözlerini yeni bir güne açtığında veya gece başını yastığa koyduğunda...', 'Omuzlarındaki borç ve geçim yükü ağırlaştığında kalpten edeceğin o sahih dua...', 'Bedeninde bir ağrı, gönlünde bir daralma hissettiğinde sığınacağın Nebevî niyaz...'). ASLA '...biliyor musunuz?' klişesi kullanma! (Maksimum 85 karakter).
 - Dua metni, anlamı ve kimin duası olduğu (Asla 'Hz.' kısaltması kullanma; her zaman 'Hazreti' ve 'aleyhisselam' olarak tam yaz)
 - 'Yoruma bir Âmin bırakarak dualara ortak olun 🤲' ve sevdiklerine gönderme çağrısı
 - Ezan Plus yönlendirmesi 📲

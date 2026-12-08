@@ -247,11 +247,10 @@ def grup_aciklamasi_guncelle(aciklama: Optional[str] = None, chat_id: Optional[s
 
     varsayilan_aciklama = (
         "📅 Günlük Yayın Takvimi (TSİ):\n"
-        "• 08:30 — Kur'an Sözlüğü Kartı\n"
-        "• 13:00 — Kur'an Tilaveti Reels\n"
-        "• 17:00 — Sahih Hadis Videosu\n"
-        "• 19:30 — Günün Duası Videosu\n"
-        "⚡ Cloudflare Edge Cron (4 Slot)"
+        "• 08:30 — Kur'an Sözlüğü (IG Story)\n"
+        "• Öğle — Hadis / Ayet Reels & Shorts\n"
+        "• Akşam — Günün Duası Reels & Shorts\n"
+        "⚡ Akıllı Jitter & YouTube Planlı Isınma"
     )
     yeni_desc = (aciklama or varsayilan_aciklama)[:255]
     try:
@@ -959,18 +958,28 @@ def telafi_butonlari_kur(paylasim_id: int, sonuclar: Dict[str, Any], format_tipi
     Yayın sonucuna göre eksik veya hatalı platformlar için telafi (yeniden deneme),
     hata teşhis, canlı izleme linkleri ve yayından kaldırma butonlarını dinamik olarak kurar.
     """
+    story_only_mod = (
+        format_tipi != "reels_9_16"
+        and _kanal_ok(sonuclar, "instagram_story")
+        and not _kanal_ok(sonuclar, "instagram")
+        and not _kanal_ok(sonuclar, "facebook")
+        and "instagram_hata" not in sonuclar
+        and "facebook_hata" not in sonuclar
+    )
+    tt_aktif = db.ayar_getir("ayar_tiktok_aktif", "KAPALI") == "AÇIK"
+
     eksik_butonlar: List[Dict[str, str]] = []
-    if not _kanal_ok(sonuclar, "instagram"):
+    if not story_only_mod and not _kanal_ok(sonuclar, "instagram"):
         eksik_butonlar.append({"text": "🔄 📸 Instagram", "callback_data": f"telafi_ig_{paylasim_id}"})
     if not _kanal_ok(sonuclar, "instagram_story"):
         eksik_butonlar.append({"text": "🔄 📱 Story", "callback_data": f"telafi_story_{paylasim_id}"})
-    if not _kanal_ok(sonuclar, "threads"):
+    if not story_only_mod and "threads_hata" in sonuclar and not _kanal_ok(sonuclar, "threads"):
         eksik_butonlar.append({"text": "🔄 🧵 Threads", "callback_data": f"telafi_threads_{paylasim_id}"})
-    if not _kanal_ok(sonuclar, "facebook"):
+    if not story_only_mod and not _kanal_ok(sonuclar, "facebook"):
         eksik_butonlar.append({"text": "🔄 📘 Facebook", "callback_data": f"telafi_facebook_{paylasim_id}"})
     if format_tipi == "reels_9_16" and not _kanal_ok(sonuclar, "youtube"):
         eksik_butonlar.append({"text": "🔄 ▶️ Shorts", "callback_data": f"telafi_youtube_{paylasim_id}"})
-    if not _kanal_ok(sonuclar, "tiktok"):
+    if (tt_aktif or "tiktok_hata" in sonuclar) and not _kanal_ok(sonuclar, "tiktok"):
         eksik_butonlar.append({"text": "🔄 🎵 TikTok", "callback_data": f"telafi_tiktok_{paylasim_id}"})
 
     satirlar: List[List[Dict[str, str]]] = []
@@ -1035,7 +1044,10 @@ def yayin_raporu_metni_kur(
 
     yt_durum = "—"
     if _kanal_ok(sonuclar, "youtube"):
-        yt_durum = "✅ Yayında"
+        if sonuclar.get("youtube_publish_at_tsi"):
+            yt_durum = f"⏰ Planlandı ({sonuclar['youtube_publish_at_tsi']} • HD Isınma)"
+        else:
+            yt_durum = "✅ Yayında"
     elif "youtube_hata" in sonuclar:
         yt_durum = "❌ Hata"
 
@@ -1045,17 +1057,37 @@ def yayin_raporu_metni_kur(
     elif "tiktok_hata" in sonuclar:
         tt_durum = "❌ Hata"
     else:
-        tt_durum = "⏳ API Onayı Bekliyor (Metin aşağıda)"
+        tt_durum = "⏸️ Duraklatıldı (Manuel / Direct Post Bekliyor)"
 
     tsi_saat = datetime.now().strftime("%H:%M TSİ")
     sure_eki = f" • ⚡ {dagitim_suresi:.1f}sn" if dagitim_suresi and dagitim_suresi > 0 else ""
 
-    has_error = any(k.endswith("_hata") for k in sonuclar.keys()) or not all([
-        _kanal_ok(sonuclar, "instagram"),
-        _kanal_ok(sonuclar, "instagram_story"),
-        _kanal_ok(sonuclar, "threads"),
-        _kanal_ok(sonuclar, "facebook"),
-    ])
+    story_only_mod = (
+        kategori == "KELIME"
+        and _kanal_ok(sonuclar, "instagram_story")
+        and not _kanal_ok(sonuclar, "instagram")
+        and not _kanal_ok(sonuclar, "facebook")
+        and "instagram_hata" not in sonuclar
+        and "facebook_hata" not in sonuclar
+    )
+
+    if story_only_mod:
+        zorunlu_kanallar_ok = _kanal_ok(sonuclar, "instagram_story")
+    elif format_tipi == "reels_9_16":
+        zorunlu_kanallar_ok = all([
+            _kanal_ok(sonuclar, "instagram"),
+            _kanal_ok(sonuclar, "instagram_story"),
+            _kanal_ok(sonuclar, "facebook"),
+            _kanal_ok(sonuclar, "youtube"),
+        ])
+    else:
+        zorunlu_kanallar_ok = all([
+            _kanal_ok(sonuclar, "instagram"),
+            _kanal_ok(sonuclar, "instagram_story"),
+            _kanal_ok(sonuclar, "facebook"),
+        ])
+
+    has_error = any(k.endswith("_hata") for k in sonuclar.keys()) or not zorunlu_kanallar_ok
 
     if has_error:
         if kategori in ("AYET", "REELS"):
@@ -1093,10 +1125,20 @@ def yayin_raporu_metni_kur(
     else:
         kunye_str = f"📌 <b>Kaynak:</b> {kaynak}\n⏱️ <b>Yayın Saati:</b> {tsi_saat}{sure_eki}"
 
-    ig_durum = "✅ Yayında" if _kanal_ok(sonuclar, "instagram") else "❌ Hata"
+    if story_only_mod:
+        ig_durum = "⏭️ Story Modu (Akış Kapalı)"
+        fb_durum = "⏭️ Story Modu (Akış Kapalı)"
+        th_durum = "⏭️ Story Modu (Akış Kapalı)"
+    else:
+        ig_durum = "✅ Yayında" if _kanal_ok(sonuclar, "instagram") else "❌ Hata"
+        fb_durum = "✅ Yayında" if _kanal_ok(sonuclar, "facebook") else "❌ Hata"
+        if _kanal_ok(sonuclar, "threads"):
+            th_durum = "✅ Yayında"
+        elif "threads_hata" in sonuclar:
+            th_durum = "❌ Hata"
+        else:
+            th_durum = f"⏭️ Atlandı ({sonuclar.get('threads_atlandi', 'Pasif')})"
     story_durum = "✅ Yayında" if _kanal_ok(sonuclar, "instagram_story") else "❌ Hata"
-    th_durum = "✅ Yayında" if _kanal_ok(sonuclar, "threads") else "❌ Hata"
-    fb_durum = "✅ Yayında" if _kanal_ok(sonuclar, "facebook") else "❌ Hata"
 
     import html as html_lib
     temiz_caption = html_lib.escape(caption.strip())
@@ -1188,15 +1230,21 @@ def yayin_detay_karti_gonder(
                     msg_id = mesaj_gonder(tam_rapor, butonlar=buton_satirlari)
                 except Exception as e3:
                     log.error(f"Telegram'a metin raporu dahi gönderilemedi: {e3}")
-    elif kayit.get("gorsel_yollari") and len(kayit["gorsel_yollari"]) > 0 and Path(kayit["gorsel_yollari"][0]).exists():
-        try:
-            msg_id = gorsel_gonder(Path(kayit["gorsel_yollari"][0]), caption=medya_caption, butonlar=buton_satirlari)
-        except Exception as e:
-            log.warning(f"Telegram'a görsel yüklenemedi: {e}. Metin mesajı fallback deneniyor...")
+    elif kayit.get("gorsel_yollari") and len(kayit["gorsel_yollari"]) > 0:
+        secilen_gorsel_str = (
+            kayit["gorsel_yollari"][1]
+            if (len(kayit["gorsel_yollari"]) > 1 and (kayit.get("kategori") or "").lower() == "kelime" and not _kanal_ok(sonuclar, "instagram"))
+            else kayit["gorsel_yollari"][0]
+        )
+        if Path(secilen_gorsel_str).exists():
             try:
-                msg_id = mesaj_gonder(tam_rapor, butonlar=buton_satirlari)
-            except Exception as e2:
-                log.error(f"Telegram'a metin raporu dahi gönderilemedi: {e2}")
+                msg_id = gorsel_gonder(Path(secilen_gorsel_str), caption=medya_caption, butonlar=buton_satirlari)
+            except Exception as e:
+                log.warning(f"Telegram'a görsel yüklenemedi: {e}. Metin mesajı fallback deneniyor...")
+                try:
+                    msg_id = mesaj_gonder(tam_rapor, butonlar=buton_satirlari)
+                except Exception as e2:
+                    log.error(f"Telegram'a metin raporu dahi gönderilemedi: {e2}")
     else:
         try:
             msg_id = mesaj_gonder(tam_rapor, butonlar=buton_satirlari)

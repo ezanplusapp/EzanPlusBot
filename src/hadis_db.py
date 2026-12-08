@@ -293,34 +293,61 @@ _HADIS_HASSAS_FILTRE_KALIPLARI = (
     "cenabet",
     "cima",
     "avret",
+    "cenâiz",
+    "cenaiz",
+    "cenaze",
+    "kabir",
+    "kabrini",
+    "cennetin kokusunu bile",
+    "çocuğu ölen",
+    "kıyametin kopacağı",
+    "deccal",
+    "cehennem",
+    "azap",
+    "azab",
+    "lanet",
+    "fiten",
+    "hudûd",
+    "hudud",
+    "kısas",
 )
 
+# 60 günlük veri analizinde izlenme ve beğeni rekoru kıran 4 Altın Tema Kümesi
 _HADIS_YUKSEK_ETKILESIM_KELIMELERI = (
-    "merhamet", "şefkat", "sadaka", "yoksul", "yetim", "dul", "yardım",
-    "tebessüm", "güzel ahlâk", "güzel ahlak", "ahlâk", "ahlak", "dua",
-    "bağışla", "mağfiret", "tövbe", "tevbe", "sabır", "sabr", "şükür",
-    "cennet", "müjde", "huzur", "kalp", "kalb", "sevgi", "anne", "baba",
-    "kardeş", "kolaylaştır", "hayır", "bereket", "rızık", "şifa", "affet",
+    # 1. Tevbe, İstiğfar & Kalp Arınması
+    "bağışla", "mağfiret", "tövbe", "tevbe", "istiğfar", "affet", "günah", "kalp", "kalb",
+    # 2. Rızık, Borçtan Kurtuluş & Bereket
+    "rızık", "bereket", "borç", "helal", "kanaat", "infak",
+    # 3. Sosyal Merhamet, Kolaylık & Az Amelle Büyük Müjde Kısa Zikirler
+    "merhamet", "şefkat", "sadaka", "yoksul", "yetim", "dul", "yardım", "kolaylaştır",
+    "tebessüm", "güzel ahlâk", "güzel ahlak", "müjde", "sübhanallah", "elhamdülillah",
+    "kardeş", "anne", "baba", "iyilik",
+    # 4. Somut Anlık Sığınma, Şifa & İç Huzuru
+    "şifa", "hastalık", "ağrı", "sığın", "koru", "sıkıntı", "keder", "huzur", "dua", "sabır", "şükür",
 )
 
 
 def _hadis_sosyal_medya_uygun_mu(kayit: Dict[str, Any]) -> bool:
-    """Hadisin genel sosyal medya kitlesi ve platform topluluk kuralları için uygunluğunu denetler."""
-    metin = f"{kayit.get('hadis_metni') or ''} {kayit.get('turkce_tam') or ''}".lower()
-    return not any(kalip in metin for kalip in _HADIS_HASSAS_FILTRE_KALIPLARI)
+    """Hadisin genel sosyal medya kitlesi, <=17 sn tutunma bandı ve topluluk kuralları için uygunluğunu denetler."""
+    ana_metin = (kayit.get("hadis_metni") or "").strip()
+    ks = int(kayit.get("kelime_sayisi") or len(ana_metin.split()) or 0)
+    if ks > 28:
+        return False
+    birlesik = f"{ana_metin} {kayit.get('turkce_tam') or ''} {kayit.get('kaynak_ref') or ''}".lower()
+    return not any(kalip in birlesik for kalip in _HADIS_HASSAS_FILTRE_KALIPLARI)
 
 
 def _hadis_etkilesim_puani(kayit: Dict[str, Any]) -> int:
-    """Veriye dayalı olarak kısa, vurucu ve kalbe dokunan hadislere öncelik puanı verir."""
+    """Veriye dayalı olarak kısa (7-17 sn), vurucu ve 4 altın temaya dokunan hadislere öncelik puanı verir."""
     metin = (kayit.get("hadis_metni") or "").lower()
     ks = int(kayit.get("kelime_sayisi") or len(metin.split()) or 0)
     puan = 0
-    if 10 <= ks <= 34:
-        puan += 35  # 8-18 sn ideal viral Reels/Shorts süresi
-    elif 35 <= ks <= 46:
-        puan += 15
+    if 8 <= ks <= 22:
+        puan += 45  # 7-14 sn en yüksek tamamlanma ve kaydetme bandı
+    elif 23 <= ks <= 28:
+        puan += 30  # 14-17 sn yüksek etkileşim bandı
     eslesme = sum(1 for k in _HADIS_YUKSEK_ETKILESIM_KELIMELERI if k in metin)
-    puan += min(60, eslesme * 15)
+    puan += min(65, eslesme * 15)
     return puan
 
 
@@ -353,8 +380,25 @@ def gunun_hadisini_sec(
 
         if sadece_kart_uygun:
             filtreler.append("kart_icin_uygun = 1")
+            filtreler.append("kelime_sayisi <= 28")
             filtreler.append("arapca_veciz != ''")
             filtreler.append("kaynak_ref != ''")
+
+        # Son paylaşılan hadis_id'leri kesin olarak hariç tut (unique_id = hadis_{id})
+        try:
+            from . import db as ana_db
+            son_uidler = ana_db.son_paylasilan_unique_idler(limit=150, kategori="hadis")
+            haric_idler = [
+                int(u.split("_", 1)[1])
+                for u in son_uidler
+                if u.startswith("hadis_") and u.split("_", 1)[1].isdigit()
+            ]
+            if haric_idler:
+                id_placeholders = ",".join("?" for _ in haric_idler)
+                filtreler.append(f"id NOT IN ({id_placeholders})")
+                parametreler.extend(haric_idler)
+        except Exception:
+            pass
 
         if kulliyat:
             filtreler.append("kulliyat LIKE ?")

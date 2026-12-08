@@ -695,6 +695,10 @@ def dua_videosu_olustur_ve_gonder(
         tasarim_versiyonu=AKTIF_TASARIM_VERSIYONU,
     )
 
+    if dua_id is not None:
+        from . import dua_db
+        dua_db.duayi_paylasildi_isaretle(int(dua_id))
+
     # Kalite Denetimi
     from . import denetleyici
     denetim = denetleyici.denetle_paylasim(paylasim_id)

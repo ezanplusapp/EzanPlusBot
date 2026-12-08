@@ -9,14 +9,12 @@ preview_urls = false
 GITHUB_REPO = "ezanplusapp/EzanPlusBot"
 
 [triggers]
-# Günde 4 Dağıtım Slotu (TSİ = UTC+3) — Cloudflare Workers (Sıfır Jitter)
-# 1. Slot: 08:30 TSİ (05:30 UTC) — Kur'an Sözlüğü Kartı (4:5 + 9:16)
-# 2. Slot: 13:00 TSİ (10:00 UTC) — Kur'an Tilaveti Reels (9:16)
-# 3. Slot: 17:00 TSİ (14:00 UTC) — Sahih Hadis-i Şerif (V20 Video)
-# 4. Slot: 19:30 TSİ (16:30 UTC) — Günün Duası (V20 Video)
+# 2 Prime-Time Video + 1 Sabah Story Stratejisi (TSİ = UTC+3)
+# 1. Slot: 08:30 TSİ (05:30 UTC) — Kur'an Sözlüğü (Yalnızca 9:16 IG Story)
+# 2. Slot: 11:15 TSİ (08:15 UTC) — Öğle Prime-Time Video (Pzt/Çar/Cum/Cmt: Sahih Hadis, Sal/Per/Paz: Kur'an Tilaveti; YT +75-105 dk publishAt -> ~12:40-13:15 TSİ)
+# 3. Slot: 17:45 TSİ (14:45 UTC) — Akşam Prime-Time Video (Günün Duası; IG/FB ~17:55 TSİ, YT +75-105 dk publishAt -> ~19:10-19:45 TSİ)
 crons = [
   "30 5 * * *",
-  "0 10 * * *",
-  "0 14 * * *",
-  "30 16 * * *"
+  "15 8 * * *",
+  "45 14 * * *"
 ]

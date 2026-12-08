@@ -88,6 +88,117 @@ class TestBuyumeVeRenderIyilestirmeleri(unittest.TestCase):
             self.assertIn("threads.net/oauth/authorize", url)
             self.assertIn("client_id=123456789", url)
 
+    def test_dua_hz_hazreti_norm_ve_unique_id_kilidi(self):
+        from src import dua_db
+        self.assertEqual(
+            dua_db._dua_baslik_norm("Hayırlı ve Bereketli Bir Menzil Talebi (Hazreti Nûh)"),
+            dua_db._dua_baslik_norm("Hayırlı ve Bereketli Bir Menzil Talebi (Hz. Nûh)"),
+        )
+        with patch("src.dua_db.db.son_paylasilan_unique_idler", return_value=["dua_122", "dua_125"]):
+            for _ in range(25):
+                secilen = dua_db.gunun_duasini_sec(
+                    haric_tutulanlar=["Hayırlı ve Bereketli Bir Menzil Talebi (Hazreti Nûh)"]
+                )
+                self.assertIsNotNone(secilen)
+                self.assertNotIn(secilen["id"], (122, 125))
+                self.assertLessEqual(len(secilen["turkce_anlam"].split()), 28)
+
+    def test_cuma_caption_tek_newline_ilk_satira_tasmaz(self):
+        tek_nl_caption = (
+            "Gece başını yastığa koyduğunda kalbini ferahlatan o Nebevî niyaz...\n"
+            "Allah'ım! Senden hidayet ve iffet isterim.\n"
+            "#ezanplus #dua #huzur #şifa #tefekkür"
+        )
+        cuma_dt = datetime.datetime(2026, 12, 4, 12, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=3)))
+        with patch("src.uretim.ai.cuma_ozel_bilgisi", return_value=ai.cuma_ozel_bilgisi(cuma_dt)):
+            zengin_cap, etiketler = ai._cuma_caption_zenginlestir(tek_nl_caption, ["ezanplus", "dua"])
+        satirlar = [s.strip() for s in zengin_cap.splitlines() if s.strip()]
+        self.assertTrue(satirlar[0].startswith("Gece başını yastığa"))
+        self.assertNotIn("Cumamız mübarek", satirlar[0])
+        self.assertIn("Cumamız mübarek", zengin_cap)
+        self.assertTrue(satirlar[-1].startswith("#"))
+        self.assertIn("hayırlıcumalar", etiketler)
+
+    def test_17sn_tavan_ve_ceza_cenaze_filtresi(self):
+        uzun_hadis = {"hadis_metni": " ".join(["merhamet"] * 32), "kelime_sayisi": 32}
+        cenaze_hadis = {"hadis_metni": "Ölüyü yıkadığınız zaman...", "kaynak_ref": "Buhârî, Cenâiz 85", "kelime_sayisi": 14}
+        tehdit_hadis = {"hadis_metni": "Kim böyle yaparsa cennetin kokusunu bile duyamaz.", "kelime_sayisi": 10}
+        self.assertFalse(_hadis_sosyal_medya_uygun_mu(uzun_hadis))
+        self.assertFalse(_hadis_sosyal_medya_uygun_mu(cenaze_hadis))
+        self.assertFalse(_hadis_sosyal_medya_uygun_mu(tehdit_hadis))
+
+        self.assertFalse(_ayet_sosyal_medya_uygun_mu({"meal_elmalili": "(Onlar) orada ebedî kalırlar."}))
+        self.assertFalse(_ayet_sosyal_medya_uygun_mu({"meal_elmalili": "Bunun üzerine biz de onları suda boğduk."}))
+        self.assertFalse(_ayet_sosyal_medya_uygun_mu({"meal_elmalili": "Ey kitap ehli! Niçin hakkı batılla karıştırıyorsunuz?"}))
+        self.assertFalse(_ayet_sosyal_medya_uygun_mu({"meal_elmalili": "Onlar için elem verici büyük bir azab vardır."}))
+
+    def test_youtube_publish_at_private_isinma(self):
+        from pathlib import Path
+        import tempfile
+
+        with tempfile.NamedTemporaryFile(suffix=".mp4") as tmp:
+            mock_yt_client = MagicMock()
+            mock_insert = MagicMock()
+            mock_insert.execute.return_value = {"id": "yt_sched_777"}
+            mock_yt_client.videos.return_value.insert.return_value = mock_insert
+
+            with patch.object(youtube, "yetki_al", return_value=MagicMock()), \
+                 patch.object(youtube, "build", return_value=mock_yt_client), \
+                 patch.object(youtube, "MediaFileUpload", return_value=MagicMock()):
+                res = youtube.youtube_shorts_yukle(
+                    video_yolu=Path(tmp.name),
+                    baslik="Gözlerini yeni bir sabaha açtığında | İnşirah 5",
+                    aciklama="Açıklama #ezanplus",
+                    kategori="ayet",
+                    planli_yayin_dakika=90,
+                )
+
+            self.assertEqual(res["video_id"], "yt_sched_777")
+            self.assertIn("publish_at", res)
+            cagri_govde = mock_yt_client.videos.return_value.insert.call_args[1]["body"]
+            self.assertEqual(cagri_govde["status"]["privacyStatus"], "private")
+            self.assertRegex(cagri_govde["status"]["publishAt"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+    def test_kelime_sadece_story_ve_tiktok_duraklatildi(self):
+        from pathlib import Path
+        from src import db
+        from src.platformlar import meta, r2, tiktok
+        from src.telegram import bot as telegram_bot, yonetici
+
+        g45 = str(Path(__file__).resolve().parent / "test_g45.png")
+        g916 = str(Path(__file__).resolve().parent / "test_g916.png")
+        pid = db.paylasim_ekle(
+            kategori="kelime",
+            format_tipi="post_4_5",
+            turkce_metin="Sekînet kalbe inen huzurdur.",
+            baslik="Kur'an Sözlüğü • Sekînet",
+            kaynak="Fetih Sûresi • 4. Âyet",
+            durum="onaylandi",
+            gorsel_yollari=[g45, g916],
+        )
+        try:
+            with patch.object(meta, "instagram_gorsel_paylas") as m_ig_feed, \
+                 patch.object(meta, "instagram_story_paylas", return_value={"id": "story_only_1"}) as m_story, \
+                 patch.object(meta, "facebook_post_paylas") as m_fb, \
+                 patch.object(threads, "threads_zincir_paylas") as m_th, \
+                 patch.object(tiktok, "tiktok_foto_yukle") as m_tt, \
+                 patch.object(r2, "r2_hazir_mi", return_value=False):
+                sonuclar = yonetici.yayinla_hepsi(pid, oncesinde_onayla=False, kanallar=None)
+
+            m_story.assert_called_once_with(g916, is_video=False)
+            m_ig_feed.assert_not_called()
+            m_fb.assert_not_called()
+            m_th.assert_not_called()
+            m_tt.assert_not_called()
+            self.assertEqual(sonuclar.get("instagram_story"), "story_only_1")
+
+            rapor = telegram_bot.yayin_raporu_metni_kur(db.paylasim_getir(pid), sonuclar)
+            self.assertIn("KUR'AN SÖZLÜĞÜ YAYINLANDI", rapor)
+            self.assertNotIn("KISMİ BAŞARI", rapor)
+        finally:
+            with db.baglanti_al() as con:
+                con.execute("DELETE FROM paylasimlar WHERE id = ?", (pid,))
+
 
 if __name__ == "__main__":
     unittest.main()

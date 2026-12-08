@@ -1,14 +1,11 @@
-name: Günlük Yayın Otomasyonu (4 Dağıtım Slotu)
+name: Günlük Yayın Otomasyonu (2 Prime-Time Video + 1 Story)
 
 on:
   # 1. Cloudflare Edge Cron (Birincil ve Yetkili Zamanlayıcı: repository_dispatch)
-  # GitHub Actions'ın dahili 'schedule' mekanizması gecikmeli (15-30 dk) tetiklenip mükerrer içerik
-  # üretimine yol açtığı için devre dışı bırakılmıştır. Zamanlamayı 0 ms gecikmeyle Cloudflare Worker yönetir.
   # schedule:
-  #   - cron: '30 5 * * *'   # 08:30 TSİ — Kur'an Sözlüğü Kartı (4:5 + 9:16)
-  #   - cron: '0 10 * * *'   # 13:00 TSİ — Kur'an Tilaveti Reels (9:16)
-  #   - cron: '0 14 * * *'   # 17:00 TSİ — Sahih Hadis-i Şerif (V20 Video)
-  #   - cron: '30 16 * * *'  # 19:30 TSİ — Günün Duası (V20 Video)
+  #   - cron: '30 5 * * *'   # 08:30 TSİ — Kur'an Sözlüğü (9:16 IG Story)
+  #   - cron: '15 8 * * *'   # 11:15 TSİ — Öğle Prime Video (Hadis / Kur'an Tilaveti + YT publishAt)
+  #   - cron: '45 14 * * *'  # 17:45 TSİ — Akşam Prime Video (Günün Duası + YT publishAt)
 
   # 2. Manuel Web Arayüzü Tetiklemesi
   workflow_dispatch:
@@ -118,20 +115,31 @@ jobs:
           TUR="${{ github.event.client_payload.tur || github.event.inputs.tur || '' }}"
           TEMA="${{ github.event.client_payload.tema || github.event.inputs.tema || '' }}"
           AUTO="${{ github.event.client_payload.auto_publish || github.event.inputs.auto_publish || 'false' }}"
+          TETIKLEYEN="${{ github.event.client_payload.tetikleyen || '' }}"
 
-          # Eğer zamanlanmış cron ise ve tur belirtilmemişse saate göre slot tespiti yap
+          # Otomatik Cloudflare cron çalışmalarında sabit saniye izini (robotik parmak izi) kırmak için 45 sn - 12 dk 45 sn doğal varyans uygula
+          if [ "$TETIKLEYEN" = "cloudflare_cron" ]; then
+            JITTER_SN=$((RANDOM % 720 + 45))
+            echo "⏳ Doğal yayın varyansı (anti-bot jitter): ${JITTER_SN} saniye bekleniyor..."
+            sleep "$JITTER_SN"
+          fi
+
+          # Eğer zamanlanmış cron ise ve tur belirtilmemişse saate ve güne göre slot tespiti yap
           if [ -z "$TUR" ]; then
             UTC_HOUR=$(date -u +%H)
+            DOW=$(TZ="Europe/Istanbul" date +%u) # 1=Pzt .. 7=Paz
             if [ "$UTC_HOUR" -eq 5 ] || [ "$UTC_HOUR" -eq 6 ]; then
               TUR="kelime"
-            elif [ "$UTC_HOUR" -eq 9 ] || [ "$UTC_HOUR" -eq 10 ]; then
-              TUR="reels"
-            elif [ "$UTC_HOUR" -eq 13 ] || [ "$UTC_HOUR" -eq 14 ]; then
-              TUR="hadis"
-            elif [ "$UTC_HOUR" -eq 16 ] || [ "$UTC_HOUR" -eq 17 ]; then
+            elif [ "$UTC_HOUR" -eq 8 ] || [ "$UTC_HOUR" -eq 9 ]; then
+              if [ "$DOW" -eq 1 ] || [ "$DOW" -eq 3 ] || [ "$DOW" -eq 5 ] || [ "$DOW" -eq 6 ]; then
+                TUR="hadis"
+              else
+                TUR="reels"
+              fi
+            elif [ "$UTC_HOUR" -eq 14 ] || [ "$UTC_HOUR" -eq 15 ]; then
               TUR="dua"
             else
-              TUR="reels"
+              TUR="dua"
             fi
           fi
 

@@ -109,6 +109,7 @@ def yayinla_hepsi(
                 return {"hata": "Kalite kontrolünden geçemedi ve onarılamadı", "hatalar": denetim.hatalar}
 
     format_tipi = kayit["format"]
+    kategori_norm = (kayit.get("kategori") or "").lower().strip()
     from ..uretim.ai import markdown_temizle
     caption = markdown_temizle(kayit.get("caption") or "")
     video_yolu = kayit.get("video_yolu")
@@ -116,21 +117,47 @@ def yayinla_hepsi(
     gorsel_yolu = gorsel_yollari[0] if gorsel_yollari else None
     story_gorseli = gorsel_yollari[1] if len(gorsel_yollari) > 1 else gorsel_yolu
 
+    # Otomatik yayın varsayılanları (kanallar açıkça geçilmediğinde):
+    # 1) Kur'an Sözlüğü (kelime) akış erişimini düşürmemek için YALNIZCA 9:16 Instagram Story'de paylaşılır.
+    # 2) TikTok Direct Post onayı tamamlanana kadar Inbox taslak birikimini önlemek için varsayılan kapalıdır
+    #    (ayar_tiktok_aktif == 'AÇIK' veya manuel kanallar={'tiktok': True} ile açılabilir).
+    etkin_kanallar = kanallar
+    if etkin_kanallar is None:
+        if kategori_norm == "kelime" or format_tipi == "story_9_16":
+            etkin_kanallar = {
+                "tiktok": False,
+                "instagram": False,
+                "instagram_story": True,
+                "threads": False,
+                "facebook": False,
+                "youtube": False,
+            }
+        else:
+            tt_aktif = db.ayar_getir("ayar_tiktok_aktif", "KAPALI") == "AÇIK"
+            etkin_kanallar = {
+                "tiktok": tt_aktif,
+                "instagram": True,
+                "instagram_story": True,
+                "threads": threads.threads_aktif_mi(),
+                "facebook": True,
+                "youtube": True,
+            }
+
     sonuclar: Dict[str, Any] = {}
 
     # Hedef kanalları belirle ve canlı ilerleme durum tablosunu hazırla
     hedef_kanallar: List[str] = []
-    if _kanal_izin_var_mi("tiktok", kanallar) and ((format_tipi == "reels_9_16" and video_yolu) or gorsel_yollari):
+    if _kanal_izin_var_mi("tiktok", etkin_kanallar) and ((format_tipi == "reels_9_16" and video_yolu) or gorsel_yollari):
         hedef_kanallar.append("tiktok")
-    if _kanal_izin_var_mi("instagram", kanallar):
+    if _kanal_izin_var_mi("instagram", etkin_kanallar):
         hedef_kanallar.append("instagram")
-    if _kanal_izin_var_mi("instagram_story", kanallar):
+    if _kanal_izin_var_mi("instagram_story", etkin_kanallar):
         hedef_kanallar.append("instagram_story")
-    if _kanal_izin_var_mi("threads", kanallar):
+    if _kanal_izin_var_mi("threads", etkin_kanallar):
         hedef_kanallar.append("threads")
-    if _kanal_izin_var_mi("facebook", kanallar):
+    if _kanal_izin_var_mi("facebook", etkin_kanallar):
         hedef_kanallar.append("facebook")
-    if format_tipi == "reels_9_16" and video_yolu and _kanal_izin_var_mi("youtube", kanallar):
+    if format_tipi == "reels_9_16" and video_yolu and _kanal_izin_var_mi("youtube", etkin_kanallar):
         hedef_kanallar.append("youtube")
 
     toplam_adim = max(1, len(hedef_kanallar))
@@ -266,10 +293,17 @@ def yayinla_hepsi(
                     sonuclar["threads_parca_sayisi"] = th_res.get("toplam_parca", 1)
                 _bildir("threads", "✅ Yayında", increment=True)
             except Exception as e:
-                log.error(f"Threads yayınlama hatası: {e}")
-                with _lock:
-                    sonuclar["threads_hata"] = str(e)
-                _bildir("threads", "❌ Hata", increment=True)
+                hata_str = str(e)
+                if "Session has expired" in hata_str or "Error validating access token" in hata_str:
+                    log.warning(f"Threads erişim anahtarının süresi dolmuş, diğer kanalları etkilemeden atlandı: {hata_str}")
+                    with _lock:
+                        sonuclar["threads_atlandi"] = "Token Süresi Doldu"
+                    _bildir("threads", "⏭️ Atlandı (Token Yenilenmeli)", increment=True)
+                else:
+                    log.error(f"Threads yayınlama hatası: {e}")
+                    with _lock:
+                        sonuclar["threads_hata"] = hata_str
+                    _bildir("threads", "❌ Hata", increment=True)
         else:
             log.info("Threads API jetonu tanımlı değil veya geçersiz; Threads yayını atlandı.")
             _bildir("threads", "⏭️ Atlandı (API Kapalı)", increment=True)
@@ -301,18 +335,32 @@ def yayinla_hepsi(
         _bildir("youtube", "⏳ Yükleniyor...")
         try:
             if youtube.CLIENT_SECRET_DOSYASI.exists() or youtube.TOKEN_DOSYASI.exists():
+                import random
                 log.info(f"YouTube Shorts'a yükleniyor (Paralel Dağıtım): {video_yolu}")
                 baslik = youtube.youtube_baslik_olustur(kayit)
+                # Otomatik yayınlarda 75-105 dk arası rastgele private ısınma + yerel publishAt zamanlaması
+                isinma_ayar = (db.ayar_getir("ayar_youtube_isinma_dakika", "OTOMATIK") or "OTOMATIK").strip().upper()
+                if isinma_ayar in ("0", "KAPALI", "HEMEN"):
+                    planli_dk = None
+                elif isinma_ayar.isdigit():
+                    planli_dk = int(isinma_ayar)
+                else:
+                    planli_dk = random.randint(75, 105)
                 yt_res = youtube.youtube_shorts_yukle(
                     video_yolu=video_yolu,
                     baslik=baslik,
                     aciklama=caption,
                     kategori=kayit.get("kategori") or "ayet",
+                    planli_yayin_dakika=planli_dk,
                 )
                 with _lock:
                     sonuclar["youtube"] = yt_res.get("video_id")
                     sonuclar["youtube_url"] = yt_res.get("url")
-                _bildir("youtube", "✅ Yayında", increment=True)
+                    if yt_res.get("publish_at"):
+                        sonuclar["youtube_publish_at"] = yt_res.get("publish_at")
+                        sonuclar["youtube_publish_at_tsi"] = yt_res.get("publish_at_tsi")
+                yt_etiket = f"⏰ Planlandı ({yt_res['publish_at_tsi']})" if yt_res.get("publish_at_tsi") else "✅ Yayında"
+                _bildir("youtube", yt_etiket, increment=True)
             else:
                 _bildir("youtube", "⏭️ Atlandı (Yetki Yok)", increment=True)
         except Exception as e:
@@ -395,8 +443,9 @@ def yayinla_telafi(
     yeni_basarili: List[str] = []
 
     # Telafi edilecek kanalları belirle
+    tt_aktif_telafi = (hedef in ("tiktok", "tt")) or (db.ayar_getir("ayar_tiktok_aktif", "KAPALI") == "AÇIK")
     telafi_kanallar: List[str] = []
-    if (hedef in ("hepsi", "tiktok", "tt")) and ((format_tipi == "reels_9_16" and video_yolu) or gorsel_yollari) and not sonuclar.get("tiktok"):
+    if (hedef in ("hepsi", "tiktok", "tt")) and tt_aktif_telafi and ((format_tipi == "reels_9_16" and video_yolu) or gorsel_yollari) and not sonuclar.get("tiktok"):
         telafi_kanallar.append("tiktok")
     if (hedef in ("hepsi", "instagram", "ig")) and not sonuclar.get("instagram"):
         telafi_kanallar.append("instagram")

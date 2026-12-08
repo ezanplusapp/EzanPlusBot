@@ -180,6 +180,8 @@ def youtube_shorts_yukle(
     etiketler: Optional[List[str]] = None,
     gizlilik: str = "public",
     kategori: str = "ayet",
+    planli_yayin_dakika: Optional[int] = None,
+    publish_at_iso: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Verilen dikey 9:16 videoyu YouTube Shorts olarak yükler.
@@ -191,6 +193,11 @@ def youtube_shorts_yukle(
         etiketler: Video etiketleri listesi.
         gizlilik: 'public', 'unlisted' veya 'private' (Varsayılan: 'public').
         kategori: İçerik kategorisi ('ayet', 'hadis', 'dua').
+        planli_yayin_dakika: Verilirse (>0), videoyu 'private' olarak yükler ve YouTube'un yerel
+            zamanlayıcısına (status.publishAt) bu kadar dakika + rastgele saniye sonrasını tanımlar.
+            Böylece 1080p HD işleme, Türkçe ses/altyazı indeksleme ve telif taraması tamamlandıktan
+            sonra doğal insan saatinde otomatik yayına girer.
+        publish_at_iso: Doğrudan ISO-8601 UTC ('YYYY-MM-DDTHH:MM:SSZ') yayın zamanı.
     """
     video_path = Path(video_yolu)
     if not video_path.exists():
@@ -239,15 +246,36 @@ def youtube_shorts_yukle(
     if kat_norm in ("hadis", "dua", "kelime"):
         snippet_dict["defaultAudioLanguage"] = "tr"
 
+    from datetime import datetime, timedelta, timezone
+    import random
+
+    publish_at_str: Optional[str] = None
+    publish_at_tsi: Optional[str] = None
+    if publish_at_iso:
+        publish_at_str = publish_at_iso.strip()
+    elif planli_yayin_dakika is not None and int(planli_yayin_dakika) > 0:
+        jitter_sn = random.randint(7, 53)
+        hedef_utc = datetime.now(timezone.utc) + timedelta(minutes=int(planli_yayin_dakika), seconds=jitter_sn)
+        publish_at_str = hedef_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+        hedef_tsi = hedef_utc.astimezone(timezone(timedelta(hours=3)))
+        publish_at_tsi = hedef_tsi.strftime("%H:%M TSİ")
+
+    status_dict: Dict[str, Any] = {
+        "privacyStatus": "private" if publish_at_str else gizlilik,
+        "selfDeclaredMadeForKids": False,
+    }
+    if publish_at_str:
+        status_dict["publishAt"] = publish_at_str
+
     govde = {
         "snippet": snippet_dict,
-        "status": {
-            "privacyStatus": gizlilik,
-            "selfDeclaredMadeForKids": False,
-        },
+        "status": status_dict,
     }
 
-    log.info(f"YouTube Shorts yüklemesi başlatılıyor: '{baslik_fmt}'...")
+    if publish_at_str:
+        log.info(f"YouTube Shorts planlı ısınma modunda yükleniyor: '{baslik_fmt}' -> publishAt={publish_at_str} ({publish_at_tsi or 'UTC'})...")
+    else:
+        log.info(f"YouTube Shorts yüklemesi başlatılıyor: '{baslik_fmt}'...")
     media = MediaFileUpload(
         str(video_path),
         chunksize=-1,
@@ -265,12 +293,19 @@ def youtube_shorts_yukle(
     video_id = cevap.get("id")
     shorts_url = f"https://youtube.com/shorts/{video_id}"
 
-    log.info(f"✅ YouTube Shorts başarıyla yüklendi! ID: {video_id} -> {shorts_url}")
-    return {
+    if publish_at_str:
+        log.info(f"✅ YouTube Shorts yüklendi ve {publish_at_tsi or publish_at_str} için zamanlandı! ID: {video_id} -> {shorts_url}")
+    else:
+        log.info(f"✅ YouTube Shorts başarıyla yüklendi! ID: {video_id} -> {shorts_url}")
+    sonuc_out: Dict[str, Any] = {
         "video_id": video_id,
         "url": shorts_url,
         "raw": cevap,
     }
+    if publish_at_str:
+        sonuc_out["publish_at"] = publish_at_str
+        sonuc_out["publish_at_tsi"] = publish_at_tsi or publish_at_str
+    return sonuc_out
 
 
 def videoyu_sil(video_id: str) -> bool:

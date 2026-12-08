@@ -33,15 +33,14 @@ boyutlar:
   kenar_payi: 64
 
 yayin:
-  # Günde kaç post ve reels hedefleniyor
-  gunluk_post_sayisi: 4
-  gunluk_reels_sayisi: 3
-  # Saatler (Türkiye saati)
+  # Günde 2 Prime-Time Video + 1 Sabah Story (Yüksek Tutundurma Stratejisi)
+  gunluk_post_sayisi: 3
+  gunluk_reels_sayisi: 2
+  # Saatler (Türkiye saati - Cloudflare Cron tetikleme baz saatleri, üzerine doğal dakika varyansı ve YT publishAt ısınması biner)
   saatler:
-    sabah: "08:30"             # Kur'an Sözlüğü Kartı (4:5 + 9:16)
-    oglen: "13:00"             # Kur'an Tilaveti Reels (9:16)
-    ikindi: "17:00"            # Sahih Hadis-i Şerif (V20 Video)
-    aksam: "19:30"             # Günün Duası (V20 Video)
+    sabah_story: "08:30"       # Kur'an Sözlüğü (Yalnızca 9:16 IG Story)
+    ogle_prime: "11:15"        # Dönüşümlü Sahih Hadis (Pzt/Çar/Cum/Cmt) & Kur'an Tilaveti (Sal/Per/Paz) -> YT publishAt ~12:45
+    aksam_prime: "17:45"       # Günün Duası (V20 Video) -> IG/FB ~17:55, YT publishAt ~19:15
   # Otomatik onay yerine Telegram'dan onay zorunlu mu?
   telegram_onay_zorunlu: true
 

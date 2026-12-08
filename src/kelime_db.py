@@ -151,12 +151,15 @@ def gunun_kelimesini_sec(
     if not kelimeler:
         return None
 
+    from . import db
     haric_set = {h.strip().lower() for h in (haric_tutulanlar or []) if h}
+    haric_uid_set = {u.lower() for u in db.son_paylasilan_unique_idler(limit=150, kategori="kelime")}
 
     # 1. Hariç tutulanları filtrele
     temiz_kelimeler = [
         k for k in kelimeler
-        if k.get("kelime_tr", "").strip().lower() not in haric_set
+        if f"kelime_{k.get('id')}".lower() not in haric_uid_set
+        and k.get("kelime_tr", "").strip().lower() not in haric_set
         and f"kur'an sözlüğü • {k.get('kelime_tr', '').strip().lower()}" not in haric_set
     ]
     if not temiz_kelimeler:
