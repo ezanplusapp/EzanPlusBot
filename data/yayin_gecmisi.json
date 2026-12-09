@@ -5258,5 +5258,20 @@
     "youtube_post_id": null,
     "facebook_post_id": null,
     "tiktok_post_id": null
+  },
+  {
+    "id": 353,
+    "unique_id": "hadis_635",
+    "tasarim_versiyonu": "v1",
+    "kategori": "hadis",
+    "kaynak": "Müslim, Birr 77. Ayrıca bk. Ebû Dâvûd, Edeb 10; İbni Mâce, Edeb 9",
+    "baslik": "Müslim, Birr 77. Ayrıca bk. Ebû Dâvûd, Edeb 10; İbni Mâce, Edeb 9",
+    "yayin_zamani": "2026-12-09 08:30:24",
+    "instagram_post_id": "18085600976375913",
+    "instagram_story_post_id": "18112040279258585",
+    "threads_post_id": null,
+    "youtube_post_id": "Q-rEyFOjkR0",
+    "facebook_post_id": "4510092412562830",
+    "tiktok_post_id": null
   }
 ]
