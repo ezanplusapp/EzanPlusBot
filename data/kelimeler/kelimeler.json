@@ -1750,9 +1750,9 @@
     "kuran_boyutu": "Kur'an'ı sadece dille okumak yerine, kalbin kilitlerini açarak ayetlerin manası üzerinde tedebbür edilmesi emredilir.",
     "hayat_dersi": "İlahi mesajı hayatla irtibatlandırarak okumak ve 'bu âyet bana bugün ne söylüyor' diye düşünmektir.",
     "ayet_ref": "Nisâ Sûresi, 82. Âyet",
-    "paylasildi_mi": false,
-    "paylasim_sayisi": 0,
-    "son_paylasim": null
+    "paylasildi_mi": true,
+    "paylasim_sayisi": 2,
+    "son_paylasim": "2026-12-11 05:44:34"
   },
   {
     "id": 119,
