@@ -5444,5 +5444,20 @@
     "youtube_post_id": null,
     "facebook_post_id": null,
     "tiktok_post_id": null
+  },
+  {
+    "id": 367,
+    "unique_id": "hadis_740",
+    "tasarim_versiyonu": "v1",
+    "kategori": "hadis",
+    "kaynak": "Buhârî, Büyû` 21, Mezâlim 14, Et`ime 34, 57; Müslim, Eşribe 138",
+    "baslik": "Buhârî, Büyû` 21, Mezâlim 14, Et`ime 34, 57; Müslim, Eşribe 138",
+    "yayin_zamani": "2026-12-14 08:20:48",
+    "instagram_post_id": "17922282483541950",
+    "instagram_story_post_id": "18124065527001309",
+    "threads_post_id": null,
+    "youtube_post_id": "7-wmsqCyJvs",
+    "facebook_post_id": "1156508730123297",
+    "tiktok_post_id": null
   }
 ]
