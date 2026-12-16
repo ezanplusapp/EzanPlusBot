@@ -5534,5 +5534,20 @@
     "youtube_post_id": null,
     "facebook_post_id": null,
     "tiktok_post_id": null
+  },
+  {
+    "id": 373,
+    "unique_id": "hadis_95",
+    "tasarim_versiyonu": "v1",
+    "kategori": "hadis",
+    "kaynak": "Ebû Dâvûd, Edeb 103; Tirmizî, Daavât 34",
+    "baslik": "Ebû Dâvûd, Edeb 103; Tirmizî, Daavât 34",
+    "yayin_zamani": "2026-12-16 08:22:05",
+    "instagram_post_id": "18127624135987615",
+    "instagram_story_post_id": "18114138086235989",
+    "threads_post_id": null,
+    "youtube_post_id": "KcXUns6DuJk",
+    "facebook_post_id": "1177572374775405",
+    "tiktok_post_id": null
   }
 ]
