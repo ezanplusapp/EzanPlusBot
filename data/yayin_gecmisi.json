@@ -5585,5 +5585,20 @@
     "youtube_post_id": null,
     "facebook_post_id": null,
     "tiktok_post_id": null
+  },
+  {
+    "id": 379,
+    "unique_id": "hadis_1971",
+    "tasarim_versiyonu": "v1",
+    "kategori": "hadis",
+    "kaynak": "Buhârî, Îmân 25, Fadlu Leyleti'l-Kadr 1; Müslim, Müsâfirîn 175",
+    "baslik": "Buhârî, Îmân 25, Fadlu Leyleti'l-Kadr 1; Müslim, Müsâfirîn 175",
+    "yayin_zamani": "2026-12-18 08:21:52",
+    "instagram_post_id": "18130975960807662",
+    "instagram_story_post_id": "18160809019524252",
+    "threads_post_id": null,
+    "youtube_post_id": "CmgIrDdJqmA",
+    "facebook_post_id": "2816089995460058",
+    "tiktok_post_id": null
   }
 ]
