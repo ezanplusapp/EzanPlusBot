@@ -5630,5 +5630,20 @@
     "youtube_post_id": null,
     "facebook_post_id": null,
     "tiktok_post_id": null
+  },
+  {
+    "id": 382,
+    "unique_id": "hadis_1512",
+    "tasarim_versiyonu": "v1",
+    "kategori": "hadis",
+    "kaynak": "Buhârî, Cihad 170, Meğâzî 10, 28",
+    "baslik": "Buhârî, Cihad 170, Meğâzî 10, 28",
+    "yayin_zamani": "2026-12-19 08:27:12",
+    "instagram_post_id": "18041160482854501",
+    "instagram_story_post_id": "18130234837856226",
+    "threads_post_id": null,
+    "youtube_post_id": "SXWBf4YJF8M",
+    "facebook_post_id": "1096201910099102",
+    "tiktok_post_id": null
   }
 ]
