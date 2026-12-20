@@ -915,9 +915,9 @@
     "turkce_anlam": "Allah'ım! **Bana rahmetinin kapılarını aç.**",
     "kaynak_ref": "Müslim, Müsâfirîn, 68; Ebû Dâvûd, Salât, 18",
     "fazilet_notu": "Mescide veya ibadethaneye girerken sağ ayakla adım atıp bu duayı okumak sünnettir.",
-    "paylasildi_mi": false,
-    "paylasim_sayisi": 0,
-    "son_paylasim": null
+    "paylasildi_mi": true,
+    "paylasim_sayisi": 3,
+    "son_paylasim": "2026-12-20 14:49:51"
   },
   {
     "id": 63,
