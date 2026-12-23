@@ -5810,5 +5810,20 @@
     "youtube_post_id": null,
     "facebook_post_id": null,
     "tiktok_post_id": null
+  },
+  {
+    "id": 394,
+    "unique_id": "hadis_529",
+    "tasarim_versiyonu": "v1",
+    "kategori": "hadis",
+    "kaynak": "Müslim, Zekât 99",
+    "baslik": "Müslim, Zekât 99",
+    "yayin_zamani": "2026-12-23 08:27:55",
+    "instagram_post_id": "18020895101971691",
+    "instagram_story_post_id": "17980921424942451",
+    "threads_post_id": null,
+    "youtube_post_id": "d1yFa-CHEwA",
+    "facebook_post_id": "1192910016759152",
+    "tiktok_post_id": null
   }
 ]
