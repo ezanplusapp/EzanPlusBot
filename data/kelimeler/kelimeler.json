@@ -2450,9 +2450,9 @@
     "kuran_boyutu": "'Secde et ve yakınlaş!' ilahi buyruğuyla kulu Arş'a bağlayan en kestirme vuslat köprüsüdür.",
     "hayat_dersi": "Dertlerin ve yüklerin altında ezildiğinde secdeye kapanıp yükü sahibine devretmektir.",
     "ayet_ref": "Alak Sûresi, 19. Âyet",
-    "paylasildi_mi": false,
-    "paylasim_sayisi": 0,
-    "son_paylasim": null
+    "paylasildi_mi": true,
+    "paylasim_sayisi": 2,
+    "son_paylasim": "2026-12-24 05:40:29"
   },
   {
     "id": 169,
