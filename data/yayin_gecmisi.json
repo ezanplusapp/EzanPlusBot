@@ -5900,5 +5900,20 @@
     "youtube_post_id": null,
     "facebook_post_id": null,
     "tiktok_post_id": null
+  },
+  {
+    "id": 400,
+    "unique_id": "hadis_1096",
+    "tasarim_versiyonu": "v1",
+    "kategori": "hadis",
+    "kaynak": "Ebû Dâvûd, Salât 95. Ayrıca bk. İbni Mâce, İkamet 55",
+    "baslik": "Ebû Dâvûd, Salât 95. Ayrıca bk. İbni Mâce, İkamet 55",
+    "yayin_zamani": "2026-12-25 08:25:39",
+    "instagram_post_id": "18041750975893680",
+    "instagram_story_post_id": "18085894913756790",
+    "threads_post_id": null,
+    "youtube_post_id": "iwsqDxMd4k0",
+    "facebook_post_id": "1194858536396600",
+    "tiktok_post_id": null
   }
 ]
