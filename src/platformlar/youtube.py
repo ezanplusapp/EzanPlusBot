@@ -23,8 +23,11 @@ from ..ayar import KOK_DIZIN
 
 log = logging.getLogger(__name__)
 
-# YouTube Video Yükleme İzni
-SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+# YouTube Video Yükleme + Kanal / Oynatma Listesi Yönetimi İzni
+SCOPES = [
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube",
+]
 
 CLIENT_SECRET_DOSYASI = KOK_DIZIN / "client_secret.json"
 TOKEN_DOSYASI = KOK_DIZIN / "data" / "youtube_token.json"
@@ -306,6 +309,100 @@ def youtube_shorts_yukle(
         sonuc_out["publish_at"] = publish_at_str
         sonuc_out["publish_at_tsi"] = publish_at_tsi or publish_at_str
     return sonuc_out
+
+
+def youtube_uzun_video_yukle(
+    video_yolu: str | Path,
+    baslik: str,
+    aciklama: str,
+    kapak_yolu: Optional[str | Path] = None,
+    etiketler: Optional[List[str]] = None,
+    gizlilik: str = "unlisted",
+) -> Dict[str, Any]:
+    """
+    16:9 uzun format (Hatim Cüz vb.) videoları 10 MB parçalı (resumable) yükleme ile YouTube'a gönderir
+    ve varsa 1280x720 özel kapağı (thumbnails.set) bağlar.
+    """
+    import time
+    from googleapiclient.errors import HttpError
+
+    video_path = Path(video_yolu)
+    if not video_path.exists():
+        raise FileNotFoundError(f"Yüklenecek video bulunamadı: {video_path}")
+
+    creds = yetki_al()
+    if not creds:
+        raise RuntimeError("YouTube kimlik doğrulaması yapılamadı.")
+
+    youtube = build("youtube", "v3", credentials=creds)
+
+    temiz_etiketler = list(etiketler or [
+        "ezanplus", "kuranıkerim", "hatim", "1cüz", "anlayarakhatim",
+        "mişariraşid", "kuranmeali", "elmalılıhamdiyazır", "kelimetakiplikuran", "mukabele",
+    ])
+    govde = {
+        "snippet": {
+            "title": baslik.strip()[:100],
+            "description": aciklama.strip(),
+            "tags": temiz_etiketler[:15],
+            "categoryId": "22",
+            "defaultLanguage": "tr",
+        },
+        "status": {
+            "privacyStatus": gizlilik,
+            "selfDeclaredMadeForKids": False,
+        },
+    }
+
+    media = MediaFileUpload(
+        str(video_path),
+        chunksize=10 * 1024 * 1024,
+        resumable=True,
+        mimetype="video/mp4",
+    )
+    istek = youtube.videos().insert(part="snippet,status", body=govde, media_body=media)
+
+    cevap = None
+    son_yuzde = -10
+    deneme = 0
+    while cevap is None:
+        try:
+            durum, cevap = istek.next_chunk()
+            deneme = 0
+            if durum:
+                yuzde = int(durum.progress() * 100)
+                if yuzde >= son_yuzde + 10:
+                    print(f"  YouTube yükleme: %{yuzde}", flush=True)
+                    son_yuzde = yuzde
+        except HttpError as e:
+            if e.resp.status in (500, 502, 503, 504) and deneme < 5:
+                deneme += 1
+                time.sleep(2 ** deneme)
+                continue
+            raise
+
+    video_id = cevap.get("id")
+    watch_url = f"https://www.youtube.com/watch?v={video_id}"
+    studio_url = f"https://studio.youtube.com/video/{video_id}/edit"
+
+    kapak_sonuc = "atlanmis"
+    if kapak_yolu and Path(kapak_yolu).exists():
+        try:
+            youtube.thumbnails().set(
+                videoId=video_id,
+                media_body=MediaFileUpload(str(kapak_yolu), mimetype="image/png"),
+            ).execute()
+            kapak_sonuc = "yuklendi"
+        except HttpError as e:
+            kapak_sonuc = f"izin_gerekli ({e.resp.status}: {e._get_reason()})"
+
+    return {
+        "video_id": video_id,
+        "url": watch_url,
+        "studio_url": studio_url,
+        "gizlilik": gizlilik,
+        "kapak_durum": kapak_sonuc,
+    }
 
 
 def videoyu_sil(video_id: str) -> bool:
