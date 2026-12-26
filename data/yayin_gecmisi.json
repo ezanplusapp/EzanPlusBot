@@ -5945,5 +5945,20 @@
     "youtube_post_id": null,
     "facebook_post_id": null,
     "tiktok_post_id": null
+  },
+  {
+    "id": 403,
+    "unique_id": "hadis_324",
+    "tasarim_versiyonu": "v1",
+    "kategori": "hadis",
+    "kaynak": "Buhârî, Edeb 15. Ayrıca bk. Ebû Dâvûd, Zekât 45; Tirmizî, Birr 10",
+    "baslik": "Buhârî, Edeb 15. Ayrıca bk. Ebû Dâvûd, Zekât 45; Tirmizî, Birr 10",
+    "yayin_zamani": "2026-12-26 08:27:51",
+    "instagram_post_id": "18097089629199904",
+    "instagram_story_post_id": "18408546136207509",
+    "threads_post_id": null,
+    "youtube_post_id": "W2VWLxaC9vw",
+    "facebook_post_id": "4153785631593670",
+    "tiktok_post_id": null
   }
 ]
