@@ -6035,5 +6035,20 @@
     "youtube_post_id": null,
     "facebook_post_id": null,
     "tiktok_post_id": null
+  },
+  {
+    "id": 409,
+    "unique_id": "hadis_1959",
+    "tasarim_versiyonu": "v1",
+    "kategori": "hadis",
+    "kaynak": "Tirmizî, Deavât 98; Ahmed b. Hanbel 5/172",
+    "baslik": "Tirmizî, Deavât 98; Ahmed b. Hanbel 5/172",
+    "yayin_zamani": "2026-12-28 08:21:07",
+    "instagram_post_id": "17922162255496245",
+    "instagram_story_post_id": "17923261038254968",
+    "threads_post_id": null,
+    "youtube_post_id": "edZ67x4LAdc",
+    "facebook_post_id": "1161093199873739",
+    "tiktok_post_id": null
   }
 ]
