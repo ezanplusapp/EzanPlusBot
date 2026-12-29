@@ -467,7 +467,7 @@ def hadis_videosu_olustur_ve_gonder(
         if durum_mesaj_id and chat_id:
             telegram_bot.durum_guncelle(chat_id, durum_mesaj_id, "V20 Hadis Videosu", 3, 4, f"Hazır video arşivden yüklendi ({AKTIF_TASARIM_VERSIYONU})...")
     else:
-        spiker_adi = "Adam" if get_env("ELEVENLABS_API_KEY") else "Mazlum Kiper"
+        spiker_adi = ses_getir.aktif_spiker_adi("hadis")
         if durum_mesaj_id and chat_id:
             telegram_bot.durum_guncelle(chat_id, durum_mesaj_id, "V20 Hadis Videosu", 2, 4, f"{spiker_adi} sesi ve kelime zamanları üretiliyor...")
 
@@ -623,7 +623,7 @@ def dua_videosu_olustur_ve_gonder(
         if durum_mesaj_id and chat_id:
             telegram_bot.durum_guncelle(chat_id, durum_mesaj_id, "V20 Dua Videosu", 3, 4, f"Hazır video arşivden yüklendi ({AKTIF_TASARIM_VERSIYONU})...")
     else:
-        spiker_adi = "Adam" if get_env("ELEVENLABS_API_KEY") else "Mazlum Kiper"
+        spiker_adi = ses_getir.aktif_spiker_adi("dua")
         if durum_mesaj_id and chat_id:
             telegram_bot.durum_guncelle(chat_id, durum_mesaj_id, "V20 Dua Videosu", 2, 4, f"{spiker_adi} sesi ve kelime zamanları üretiliyor...")
 

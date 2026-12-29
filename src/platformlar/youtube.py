@@ -318,10 +318,13 @@ def youtube_uzun_video_yukle(
     kapak_yolu: Optional[str | Path] = None,
     etiketler: Optional[List[str]] = None,
     gizlilik: str = "unlisted",
+    publish_at_iso: Optional[str] = None,
+    playlist_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    16:9 uzun format (Hatim Cüz vb.) videoları 10 MB parçalı (resumable) yükleme ile YouTube'a gönderir
-    ve varsa 1280x720 özel kapağı (thumbnails.set) bağlar.
+    16:9 uzun format (Hatim Cüz vb.) videoları 10 MB parçalı (resumable) yükleme ile YouTube'a gönderir,
+    varsa 1280x720 özel kapağı (thumbnails.set) bağlar, `publish_at_iso` verilirse zamanlanmış
+    yayın (private + publishAt) ayarlar ve `playlist_id` verilirse oynatma listesine ekler.
     """
     import time
     from googleapiclient.errors import HttpError
@@ -337,9 +340,16 @@ def youtube_uzun_video_yukle(
     youtube = build("youtube", "v3", credentials=creds)
 
     temiz_etiketler = list(etiketler or [
-        "ezanplus", "kuranıkerim", "hatim", "1cüz", "anlayarakhatim",
+        "ezanplus", "kuranıkerim", "hatim", "anlayarakhatim",
         "mişariraşid", "kuranmeali", "elmalılıhamdiyazır", "kelimetakiplikuran", "mukabele",
     ])
+    status_dict: Dict[str, Any] = {
+        "privacyStatus": "private" if publish_at_iso else gizlilik,
+        "selfDeclaredMadeForKids": False,
+    }
+    if publish_at_iso:
+        status_dict["publishAt"] = publish_at_iso.strip()
+
     govde = {
         "snippet": {
             "title": baslik.strip()[:100],
@@ -348,10 +358,7 @@ def youtube_uzun_video_yukle(
             "categoryId": "22",
             "defaultLanguage": "tr",
         },
-        "status": {
-            "privacyStatus": gizlilik,
-            "selfDeclaredMadeForKids": False,
-        },
+        "status": status_dict,
     }
 
     media = MediaFileUpload(
@@ -396,12 +403,25 @@ def youtube_uzun_video_yukle(
         except HttpError as e:
             kapak_sonuc = f"izin_gerekli ({e.resp.status}: {e._get_reason()})"
 
+    playlist_durum = "atlanmis"
+    if playlist_id:
+        try:
+            youtube.playlistItems().insert(
+                part="snippet",
+                body={"snippet": {"playlistId": playlist_id, "resourceId": {"kind": "youtube#video", "videoId": video_id}}},
+            ).execute()
+            playlist_durum = "eklendi"
+        except HttpError as e:
+            playlist_durum = f"hata ({e.resp.status})"
+
     return {
         "video_id": video_id,
         "url": watch_url,
         "studio_url": studio_url,
-        "gizlilik": gizlilik,
+        "gizlilik": "scheduled" if publish_at_iso else gizlilik,
+        "publish_at": publish_at_iso,
         "kapak_durum": kapak_sonuc,
+        "playlist_durum": playlist_durum,
     }
 
 

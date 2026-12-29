@@ -14,7 +14,7 @@ from typing import Dict, List, Optional, Tuple
 import requests
 import imageio_ffmpeg
 
-from ..ayar import KOK_DIZIN, get_env
+from ..ayar import AYARLAR, KOK_DIZIN, get_env
 
 log = logging.getLogger(__name__)
 
@@ -214,12 +214,326 @@ def ayet_kelime_zamanlari_getir(sure_no: int, ayet_no: int) -> List[Tuple[int, f
 
 # =========================================================
 #  Türkçe Hadis ve Dua Stüdyo Seslendirme Motoru
-#  Birincil: ElevenLabs (Adam sesi, multilingual v2)
-#  Yedek (Fallback): Fish Audio S2.1 (Mazlum Kiper)
+#  Birincil: Gemini 3.8 Flash TTS (Hadis: Algenib, Dua: tr-tr-storyteller-1)
+#            + gemini-transcribe-1 kelime zaman damgaları
+#  Pasif/Geri Dönülebilir: ElevenLabs (elevenlabs_aktif: false)
+#  Son Yedek (Fallback): Fish Audio S2.1 (Mazlum Kiper)
 # =========================================================
 
-DEFAULT_ELEVENLABS_VOICE_ID = "J17lijyP1BHYcM7ld0Rg"  # Adam (Tok, vakur Türkçe İstanbul spiker - Multilingual v2)
+GEMINI_INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+DEFAULT_GEMINI_TTS_MODEL = "gemini-3.8-flash-tts"
+DEFAULT_GEMINI_TTS_YEDEK_MODEL = "gemini-3.8-flash-lite-tts"
+DEFAULT_GEMINI_TRANSCRIBE_MODEL = "gemini-transcribe-1"
+DEFAULT_GEMINI_VOICE_ID = "tr-tr-storyteller-1"
+DEFAULT_GEMINI_STYLE = (
+    "Warm, calm, deeply respectful Istanbul Turkish spiritual narration. "
+    "Natural steady pace, clear articulation, without audible sighs or heavy inhales."
+)
+DEFAULT_ELEVENLABS_VOICE_ID = "J17lijyP1BHYcM7ld0Rg"  # Adam (Pasif — tek satırla geri dönülebilir)
 DEFAULT_FISH_VOICE_ID = "a6d624c6b8de45d2b89eb0da9a691872"  # Mazlum Kiper (Yedek)
+
+
+def _ses_config_al(ses_ayar: Optional[Dict[str, object]] = None) -> Dict[str, object]:
+    """config.yaml içindeki `ses` bloğunu doğrudan döner."""
+    if isinstance(ses_ayar, dict):
+        return ses_ayar
+    cfg = AYARLAR.get("ses")
+    return cfg if isinstance(cfg, dict) else {}
+
+
+def gemini_ses_sec(
+    kategori: str = "hadis",
+    ses_ayar: Optional[Dict[str, object]] = None,
+) -> Dict[str, object]:
+    """
+    Kategoriye göre (hadis -> Algenib 1.08x, dua -> tr-tr-storyteller-1 0.96x)
+    Gemini 3.8 TTS ses, hız ve yönetmen stili bilgilerini döner.
+    """
+    ses_cfg = _ses_config_al(ses_ayar)
+    g_cfg = ses_cfg.get("gemini_tts")
+    g_cfg = g_cfg if isinstance(g_cfg, dict) else {}
+
+    varsayilan_ses = str(g_cfg.get("varsayilan_ses") or DEFAULT_GEMINI_VOICE_ID)
+    varsayilan_stil = str(g_cfg.get("varsayilan_stil") or DEFAULT_GEMINI_STYLE)
+    varsayilan_hiz = float(g_cfg.get("hiz") or 0.96)
+
+    harita = g_cfg.get("ses_haritasi")
+    harita = harita if isinstance(harita, dict) else {}
+    kat_key = (kategori or "hadis").lower().strip()
+    kat_ayar = harita.get(kat_key)
+
+    if isinstance(kat_ayar, str):
+        return {
+            "ses": kat_ayar,
+            "hiz": varsayilan_hiz,
+            "acilis_stil": varsayilan_stil,
+            "devam_stil": varsayilan_stil,
+        }
+    if isinstance(kat_ayar, dict):
+        return {
+            "ses": str(kat_ayar.get("ses") or varsayilan_ses),
+            "hiz": float(kat_ayar.get("hiz") or varsayilan_hiz),
+            "acilis_stil": str(kat_ayar.get("acilis_stil") or varsayilan_stil),
+            "devam_stil": str(kat_ayar.get("devam_stil") or kat_ayar.get("acilis_stil") or varsayilan_stil),
+        }
+    return {
+        "ses": varsayilan_ses,
+        "hiz": varsayilan_hiz,
+        "acilis_stil": varsayilan_stil,
+        "devam_stil": varsayilan_stil,
+    }
+
+
+def aktif_spiker_adi(kategori: str = "hadis", ses_ayar: Optional[Dict[str, object]] = None) -> str:
+    """Log ve Telegram durum bildirimleri için aktif spiker adını döner."""
+    ses_cfg = _ses_config_al(ses_ayar)
+    motor = str(ses_cfg.get("motor") or "gemini").lower().strip()
+    elevenlabs_aktif = bool(ses_cfg.get("elevenlabs_aktif", False))
+    if motor == "gemini" and get_env("GEMINI_API_KEY"):
+        sec = gemini_ses_sec(kategori, ses_ayar=ses_cfg)
+        return f"Gemini 3.8 ({sec['ses']})"
+    if elevenlabs_aktif and get_env("ELEVENLABS_API_KEY"):
+        return "Adam (ElevenLabs)"
+    return "Mazlum Kiper"
+
+
+def _gemini_okunus_kaynastir(metin: str) -> str:
+    """
+    Gemini 3.8 TTS için Türkçe kesme eklerini kaynaştırır (örn. "Allah'ım" -> "Allahım",
+    "Rabb'im" -> "Rabbim", "Aksoy'un" -> "Aksoyun") ve iki noktayı doğal durakla zenginleştirir.
+    "Kur'an" kelimesindeki ayın duruşunu korur.
+    """
+    if not metin:
+        return ""
+    # Kur'an'ı koru (harf yer tutucu sayesinde Kur'an'ın -> Kur'anın kaynaşması da çalışır)
+    m = re.sub(r"\bKur['’]an", "KURANAYIN", metin)
+    # Türkçe kesme işaretli ekleri kaynaştır
+    m = re.sub(r"([A-Za-zÇĞİÖŞÜçğıöşüâîûÂÎÛ]{2,})['’]([a-zçğıöşüâîû]+)", r"\1\2", m)
+    m = m.replace("KURANAYIN", "Kur'an")
+    # İki nokta üst üste -> doğal durak
+    m = re.sub(r":\s+", "... <short pause> ", m)
+    return re.sub(r"\s+", " ", m).strip()
+
+
+def _gemini_metin_blokla(metin: str, acilis_stil: str, devam_stil: str) -> List[Dict[str, object]]:
+    """
+    Metni Gemini 3.8 TTS Interactions şemasına uygun 1 veya 2 yapısal content bloğuna böler.
+    Yönetmen notlarını metin içine değil, speech_metadata.style alanına yerleştirir.
+    """
+    hazir = _gemini_okunus_kaynastir(metin)
+    cumleler = [c.strip() for c in re.split(r"(?<!\.)[.!?](?!\.)\s+", hazir) if c.strip()]
+    # Gerçek cümle sonu noktalama işaretini koruyarak ilk cümleden böl
+    m_ilk = re.search(r"(?<!\.)[.!?](?!\.)\s+", hazir)
+    if m_ilk:
+        ilk = hazir[: m_ilk.end()].strip()
+        kalan = hazir[m_ilk.end() :].strip()
+        if ilk and kalan:
+            return [
+                {
+                    "type": "text",
+                    "text": ilk,
+                    "annotations": [{"type": "speech_metadata", "style": acilis_stil}],
+                },
+                {
+                    "type": "text",
+                    "text": f"<short pause> {kalan}",
+                    "annotations": [{"type": "speech_metadata", "style": devam_stil}],
+                },
+            ]
+    return [
+        {
+            "type": "text",
+            "text": hazir,
+            "annotations": [{"type": "speech_metadata", "style": acilis_stil}],
+        }
+    ]
+
+
+def _parse_offset_sec(offset_val: object) -> float:
+    """'0.760s' veya float/int saniye değerini float saniyeye çevirir."""
+    if isinstance(offset_val, (int, float)):
+        return float(offset_val)
+    s = str(offset_val or "0").strip().rstrip("sS")
+    try:
+        return float(s)
+    except ValueError:
+        return 0.0
+
+
+def gemini_kelime_zamanlari_cikar(
+    mp3_yolu: Path,
+    api_key: str,
+    transcribe_model: str = DEFAULT_GEMINI_TRANSCRIBE_MODEL,
+) -> List[Dict[str, object]]:
+    """
+    Üretilen MP3 dosyasından `gemini-transcribe-1` (v1beta) ile kelime bazlı milisaniye
+    zaman damgalarını çıkarır. Dönen format: [{'text': 'kelime', 'start': 0.08, 'end': 0.76}, ...]
+    """
+    import base64
+
+    if not api_key or not mp3_yolu.exists():
+        return []
+    mp3_b64 = base64.b64encode(mp3_yolu.read_bytes()).decode("ascii")
+    payload = {
+        "model": transcribe_model,
+        "input": [{"type": "audio", "data": mp3_b64, "mime_type": "audio/mp3"}],
+        "generation_config": {
+            "transcription_config": {
+                "mode": {"type": "verbatim", "timestamp_granularities": ["word"]},
+                "language_codes": ["tr-TR"],
+            }
+        },
+    }
+    try:
+        resp = requests.post(
+            GEMINI_INTERACTIONS_URL,
+            headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+            json=payload,
+            timeout=60,
+        )
+        if resp.status_code != 200:
+            log.warning("Gemini Transcribe kelime zaman damgası hatası (%s): %s", resp.status_code, resp.text[:250])
+            return []
+        data = resp.json()
+        words: List[Dict[str, object]] = []
+        for step in data.get("steps", []):
+            if step.get("type") not in (None, "model_output"):
+                continue
+            for content in step.get("content", []):
+                for ann in content.get("annotations", []):
+                    if ann.get("type") == "word_info":
+                        w_txt = str(ann.get("text") or "").strip()
+                        if not w_txt:
+                            continue
+                        s_sec = _parse_offset_sec(ann.get("start_offset"))
+                        e_sec = max(s_sec + 0.05, _parse_offset_sec(ann.get("end_offset")))
+                        words.append({
+                            "text": w_txt,
+                            "start": round(s_sec, 3),
+                            "end": round(e_sec, 3),
+                        })
+        return words
+    except Exception as e:
+        log.warning("Gemini Transcribe zaman damgası çıkarılamadı: %s", e)
+        return []
+
+
+def gemini_tts_seslendir(
+    metin: str,
+    cikti_yolu: Path,
+    kategori: str = "hadis",
+    ses_id: Optional[str] = None,
+    hiz: Optional[float] = None,
+    zaman_damgasi_al: bool = True,
+    ses_ayar: Optional[Dict[str, object]] = None,
+) -> Path:
+    """
+    Gemini 3.8 Flash TTS (`v1beta/interactions`) ile Türkçe metni seslendirir,
+    FFmpeg ile hız (atempo) ve 128k MP3 dönüşümünü uygular.
+    `429` veya geçici sunucu/ağ hatasında `gemini-3.8-flash-lite-tts` yedeğine düşer;
+    `401/403` yetki hatasında hemen durur.
+    """
+    import base64
+    import json
+
+    api_key = get_env("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY tanımlı değil!")
+
+    ses_cfg = _ses_config_al(ses_ayar)
+    g_cfg = ses_cfg.get("gemini_tts")
+    g_cfg = g_cfg if isinstance(g_cfg, dict) else {}
+
+    ana_model = str(g_cfg.get("model") or DEFAULT_GEMINI_TTS_MODEL)
+    yedek_model = str(g_cfg.get("yedek_model") or DEFAULT_GEMINI_TTS_YEDEK_MODEL)
+    transcribe_model = str(g_cfg.get("transcribe_model") or DEFAULT_GEMINI_TRANSCRIBE_MODEL)
+
+    sec = gemini_ses_sec(kategori, ses_ayar=ses_cfg)
+    aktif_ses = ses_id or str(sec["ses"])
+    aktif_hiz = float(hiz if hiz is not None else sec["hiz"])
+    bloklar = _gemini_metin_blokla(metin, str(sec["acilis_stil"]), str(sec["devam_stil"]))
+
+    modeller = [ana_model]
+    if yedek_model and yedek_model != ana_model:
+        modeller.append(yedek_model)
+
+    headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
+    son_hata = ""
+    audio_b64 = ""
+
+    for mdl in modeller:
+        payload = {
+            "model": mdl,
+            "input": [{"type": "user_input", "content": bloklar}],
+            "response_format": {"type": "audio"},
+            "generation_config": {"speech_config": [{"voice": aktif_ses}]},
+        }
+        try:
+            log.info("🎙️ Gemini TTS çağrılıyor [%s | %s | hiz=%.2f]: %s...", mdl, aktif_ses, aktif_hiz, metin[:45])
+            resp = requests.post(GEMINI_INTERACTIONS_URL, headers=headers, json=payload, timeout=90)
+            if resp.status_code == 200:
+                res_data = resp.json()
+                for step in res_data.get("steps", []):
+                    if step.get("type") == "model_output":
+                        for item in step.get("content", []):
+                            if item.get("type") == "audio" and item.get("data"):
+                                audio_b64 = item["data"]
+                                break
+                    if audio_b64:
+                        break
+                if audio_b64:
+                    break
+                son_hata = f"{mdl}: Yanıtta ses verisi (audio.data) bulunamadı"
+                log.warning(son_hata)
+            elif resp.status_code in (401, 403):
+                raise RuntimeError(f"Gemini TTS yetki hatası ({resp.status_code}): {resp.text[:300]}")
+            else:
+                son_hata = f"{mdl} HTTP {resp.status_code}: {resp.text[:250]}"
+                log.warning("Gemini TTS hatası (%s), yedek model deneniyor...", son_hata)
+        except RuntimeError:
+            raise
+        except Exception as e:
+            son_hata = f"{mdl} ağ hatası: {e}"
+            log.warning("Gemini TTS bağlantı hatası (%s), yedek model deneniyor...", son_hata)
+
+    if not audio_b64:
+        raise RuntimeError(f"Gemini TTS ses üretemedi: {son_hata}")
+
+    raw_wav = base64.b64decode(audio_b64)
+    if len(raw_wav) <= 1000:
+        raise RuntimeError("Gemini TTS geçersiz/boş ses verisi döndürdü.")
+
+    cikti_yolu = Path(cikti_yolu)
+    cikti_yolu.parent.mkdir(parents=True, exist_ok=True)
+    tmp_wav = cikti_yolu.with_suffix(".tmp.wav")
+    try:
+        tmp_wav.write_bytes(raw_wav)
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        atempo_val = max(0.5, min(2.0, aktif_hiz))
+        subprocess.run(
+            [
+                exe, "-y", "-i", str(tmp_wav),
+                "-af", f"atempo={atempo_val:.2f}",
+                "-c:a", "libmp3lame", "-b:a", "128k",
+                str(cikti_yolu),
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+    finally:
+        if tmp_wav.exists():
+            tmp_wav.unlink()
+
+    if zaman_damgasi_al:
+        words = gemini_kelime_zamanlari_cikar(cikti_yolu, api_key=api_key, transcribe_model=transcribe_model)
+        if words:
+            json_yolu = cikti_yolu.with_suffix(".json")
+            json_yolu.write_text(json.dumps(words, ensure_ascii=False, indent=2), encoding="utf-8")
+            log.info("Gemini Transcribe kelime zaman damgaları kaydedildi (%d kelime): %s", len(words), json_yolu)
+
+    log.info("Gemini TTS sesi başarıyla üretildi: %s (%d bayt)", cikti_yolu, cikti_yolu.stat().st_size)
+    return cikti_yolu
 
 
 def _elevenlabs_chars_to_words(characters: list, start_times: list, end_times: list) -> list:
@@ -582,21 +896,24 @@ def turkce_tts_uret(
     kategori: str = "hadis",
     icerik_id: Optional[str] = None,
     ses_id: Optional[str] = None,
-    hiz: float = 0.9,
+    hiz: Optional[float] = None,
     model: Optional[str] = None,
     ton_promptu: Optional[str] = None,
     zaman_damgasi_al: bool = True,
-    overwrite: bool = False
+    overwrite: bool = False,
+    motor: Optional[str] = None,
+    elevenlabs_aktif: Optional[bool] = None,
+    ses_ayar: Optional[Dict[str, object]] = None,
 ) -> Path:
     """
     Türkçe Hadis veya Dua metnini yüksek kaliteli MP3 sesine ve kelime zaman damgalarına dönüştürür.
-    Birincil Motor: ElevenLabs (Adam sesi, multilingual v2, kelime zaman damgalı).
-    Yedek / Fallback Motor: Fish Audio S2.1 (Mazlum Kiper sesi).
+    Birincil Motor: Gemini 3.8 Flash TTS (`config.yaml` -> `ses.motor: "gemini"`, Hadis: Algenib,
+                    Dua: tr-tr-storyteller-1) + `gemini-transcribe-1` kelime zaman damgaları.
+    Geri Dönülebilir Motor: ElevenLabs (`ses.elevenlabs_aktif: true` yapıldığında tek satırla aktif olur).
+    Son Yedek / Fallback Motor: Fish Audio S2.1 (Mazlum Kiper sesi).
 
-    Zaman damgası aktifken (zaman_damgasi_al=True) kelime kelime milisaniye zamanlarını
-    aynı isimli .json dosyasına kaydeder (Video karaoke senkronizasyonu için).
     Metin hash'ine duyarlı kalıcı disk önbellek mekanizmasıyla mükerrer çağrıları engellerken,
-    metin değiştiğinde %100 güncel ses üretimini garanti eder.
+    metin veya ses değiştiğinde %100 güncel ses üretimini garanti eder.
     """
     import base64
     import json
@@ -610,21 +927,37 @@ def turkce_tts_uret(
     else:
         temiz_metin = turkce_fonetik_temizle(metin)
 
-    # 2. Hangi sağlayıcının (ElevenLabs vs Fish Audio) kullanılacağını belirle
-    elevenlabs_key = get_env("ELEVENLABS_API_KEY")
+    # 2. Motor ve yapılandırma çözümü (config.yaml -> ses)
+    ses_cfg = _ses_config_al(ses_ayar)
+    aktif_motor = (motor or str(ses_cfg.get("motor") or "gemini")).lower().strip()
+    el_aktif = bool(ses_cfg.get("elevenlabs_aktif", False)) if elevenlabs_aktif is None else bool(elevenlabs_aktif)
+
+    gemini_key = get_env("GEMINI_API_KEY")
+    elevenlabs_key = get_env("ELEVENLABS_API_KEY") if el_aktif else ""
     fish_key = get_env("FISH_AUDIO_API_KEY")
 
-    if not elevenlabs_key and not fish_key:
-        raise ValueError("Ne ELEVENLABS_API_KEY ne de FISH_AUDIO_API_KEY .env dosyasında tanımlı değil!")
+    gemini_kullanilabilir = (aktif_motor == "gemini") and bool(gemini_key)
 
-    # Aktif ses ID ve motor belirleme
-    if elevenlabs_key:
+    if not gemini_kullanilabilir and not elevenlabs_key and not fish_key:
+        raise ValueError(
+            "Aktif TTS sağlayıcısı için API anahtarı bulunamadı! "
+            "(GEMINI_API_KEY, elevenlabs_aktif=true ise ELEVENLABS_API_KEY veya FISH_AUDIO_API_KEY gerekli)"
+        )
+
+    # Aktif ses ID ve hız belirleme (hash anahtarı için)
+    if gemini_kullanilabilir:
+        g_sec = gemini_ses_sec(kategori, ses_ayar=ses_cfg)
+        active_voice_id = ses_id or str(g_sec["ses"])
+        efektif_hiz = float(hiz if hiz is not None else g_sec["hiz"])
+    elif elevenlabs_key:
         active_voice_id = ses_id or get_env("ELEVENLABS_VOICE_ID", DEFAULT_ELEVENLABS_VOICE_ID)
+        efektif_hiz = float(hiz if hiz is not None else 0.9)
     else:
         active_voice_id = ses_id or get_env("FISH_AUDIO_VOICE_ID", DEFAULT_FISH_VOICE_ID)
+        efektif_hiz = float(hiz if hiz is not None else 0.9)
 
     # Çıktı yolunu belirle (Temiz metin, hız ve aktif ses hash'i ile tam eşleşme garantisi)
-    metin_hash = hashlib.md5(f"{temiz_metin}_{hiz}_{active_voice_id}".encode("utf-8")).hexdigest()[:8]
+    metin_hash = hashlib.md5(f"{temiz_metin}_{efektif_hiz}_{active_voice_id}".encode("utf-8")).hexdigest()[:8]
 
     if cikti_yolu is None:
         hedef_klasor = KOK_DIZIN / "data" / "sesler" / kategori
@@ -645,11 +978,27 @@ def turkce_tts_uret(
         log.info(f"Türkçe TTS sesi zaten mevcut (Kalıcı Önbellek): {cikti_yolu}")
         return cikti_yolu
 
-    # 4. Birincil Motor: ElevenLabs
+    # 3b. Birincil Motor: Gemini 3.8 Flash TTS (yedek: gemini-3.8-flash-lite-tts)
+    if gemini_kullanilabilir:
+        try:
+            return gemini_tts_seslendir(
+                metin=temiz_metin,
+                cikti_yolu=cikti_yolu,
+                kategori=kategori,
+                ses_id=ses_id,
+                hiz=efektif_hiz,
+                zaman_damgasi_al=zaman_damgasi_al,
+                ses_ayar=ses_cfg,
+            )
+        except Exception as e:
+            # 401/403 yetki hatasında yedeğe düşmeden dur (yanlış/iptal anahtar)
+            if "yetki hatası" in str(e).lower():
+                raise
+            log.warning(f"🚨 Gemini 3.8 TTS başarısız oldu ({e}). Yedek motora düşülüyor...")
+
+    # 4. Pasif / Geri Dönülebilir Motor: ElevenLabs (yalnızca elevenlabs_aktif=true ise çalışır)
     elevenlabs_basarili = False
-    # 4. Birincil Motor: ElevenLabs (3 Kademeli Yeniden Deneme & Dayanıklılık)
-    elevenlabs_basarili = False
-    if elevenlabs_key:
+    if el_aktif and elevenlabs_key:
         el_voice_id = ses_id or get_env("ELEVENLABS_VOICE_ID", DEFAULT_ELEVENLABS_VOICE_ID)
         el_model = model or "eleven_multilingual_v2"
         url = f"https://api.elevenlabs.io/v1/text-to-speech/{el_voice_id}/with-timestamps"
@@ -665,7 +1014,7 @@ def turkce_tts_uret(
                 "similarity_boost": 0.75,
                 "style": 0.0,
                 "use_speaker_boost": True,
-                "speed": hiz
+                "speed": efektif_hiz
             },
             "language_code": "tr"
         }
@@ -719,10 +1068,10 @@ def turkce_tts_uret(
 
     # 5. Fallback Motor: Fish Audio S2.1
     if not fish_key:
-        raise RuntimeError("ElevenLabs başarısız oldu ve FISH_AUDIO_API_KEY bulunamadı!")
+        raise RuntimeError("Birincil TTS motoru başarısız oldu ve FISH_AUDIO_API_KEY bulunamadı!")
 
     log.info(f"🔄 Fish Audio fallback motoruna geçiliyor ({kategori})...")
-    fish_voice_id = ses_id if (ses_id and not elevenlabs_key) else get_env("FISH_AUDIO_VOICE_ID", DEFAULT_FISH_VOICE_ID)
+    fish_voice_id = ses_id if (ses_id and not elevenlabs_key and not gemini_kullanilabilir) else get_env("FISH_AUDIO_VOICE_ID", DEFAULT_FISH_VOICE_ID)
     fish_model = "s2.1-pro-free"
 
     # Fish Audio S2.1 Duygu / Ulvi Ton Promptlama
@@ -743,7 +1092,7 @@ def turkce_tts_uret(
         "reference_id": fish_voice_id,
         "format": "mp3",
         "prosody": {
-            "speed": hiz
+            "speed": efektif_hiz
         }
     }
 

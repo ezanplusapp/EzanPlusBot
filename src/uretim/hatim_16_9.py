@@ -341,6 +341,41 @@ _CUZ_MANEVI_OZETLER: Dict[int, str] = {
         "özellikleri, Hz. Âdem'in yaratılışı, İsrâiloğulları ve Hz. Mûsâ kıssaları ile Hz. İbrahim ve "
         "Hz. İsmail'in Kâbe'yi inşa ederken ettikleri dua yer alır."
     ),
+    2: (
+        "2. Cüz; Bakara Sûresi'nin 142 ile 252. âyetleri arasını kapsar. Bu bölümde kıblenin Mescid-i Harâm'a "
+        "çevrilmesi, sabır ve şükür bilinci, Ramazan orucu ve hac ibadeti, infak ahlâkı, aile hukuku ile "
+        "Tâlût ve Câlût kıssası yer alır."
+    ),
+    3: (
+        "3. Cüz; Bakara Sûresi'nin 253–286. âyetleri ile Âl-i İmrân Sûresi'nin ilk 92 âyetinden oluşur. "
+        "Bu bölümde Âyetel Kürsî, infak adabı, borçlanma hükümleri, Âmenerrasûlü duası ile Hz. Meryem, "
+        "Hz. Zekeriyyâ ve Hz. Îsâ kıssaları yer alır."
+    ),
+    4: (
+        "4. Cüz; Âl-i İmrân Sûresi'nin 93–200. âyetleri ile Nisâ Sûresi'nin ilk 23 âyetinden oluşur. "
+        "Bu bölümde iyilik ve birlik çağrısı, Uhud kıssasından ibretler, tefekkür âyetleri ile "
+        "aile, yetim hakkı ve miras hükümleri yer alır."
+    ),
+    5: (
+        "5. Cüz; Nisâ Sûresi'nin 24 ile 147. âyetleri arasını kapsar. Bu bölümde aile ve nikâh ahlâkı, "
+        "emaneti ehline verme ve adaletle hükmetme emri, namazın vakitli edası, hicret ve sabır ile "
+        "samimi iman üzerine âyetler yer alır."
+    ),
+    6: (
+        "6. Cüz; Nisâ Sûresi'nin 148–176. âyetleri ile Mâide Sûresi'nin ilk 81 âyetinden oluşur. "
+        "Bu bölümde ahde vefa, abdest ve teyemmüm hükümleri, iyilik ve takvada yardımlaşma, "
+        "Hz. Âdem'in iki oğlunun kıssası ve adaletle şahitlik emri yer alır."
+    ),
+    7: (
+        "7. Cüz; Mâide Sûresi'nin 82–120. âyetleri ile En'âm Sûresi'nin ilk 110 âyetinden oluşur. "
+        "Bu bölümde Hz. Îsâ'ya indirilen sofra (Mâide) kıssası, helâl ve haram sınırları, "
+        "kâinattaki tevhid delilleri ile Hz. İbrahim'in hakikati arayışı yer alır."
+    ),
+    8: (
+        "8. Cüz; En'âm Sûresi'nin 111–165. âyetleri ile A'râf Sûresi'nin ilk 87 âyetinden oluşur. "
+        "Bu bölümde dosdoğru yolun temel ilkeleri, Hz. Âdem'in yaratılışı ve vesveseye karşı uyarılar ile "
+        "Hz. Nûh, Hz. Hûd, Hz. Sâlih, Hz. Lût ve Hz. Şuayb kıssaları yer alır."
+    ),
     30: (
         "30. Cüz (Amme Cüzü), Nebe Sûresi'nden Nâs Sûresi'ne kadar 37 sûreyi kapsar. Diriliş, "
         "hesap günü, tevhid ve şükür üzerine kısa ve öz sûrelerden oluşur."
@@ -1620,6 +1655,14 @@ def hatim_cuz_videosu_uret(
         if concat_txt_p.exists():
             concat_txt_p.unlink()
 
+    # 4. Otomatik MP4 Son Kontrol Kapısı (Post-Render QA Gate)
+    qa_info = _mp4_son_kontrol(
+        video_yolu=video_yolu,
+        hedef_cozunurluk=f"{W16 * scale}x{H16 * scale}",
+        hedef_sure_sn=render_sure,
+        hedef_bolum_sayisi=len(bolumler) if max_sure_sn is None else 1,
+    )
+
     return {
         "cuz_no": cuz_no,
         "video_yolu": video_yolu,
@@ -1632,4 +1675,46 @@ def hatim_cuz_videosu_uret(
         "cozunurluk": f"{W16 * scale}x{H16 * scale}",
         "workers": eff_workers,
         "encoder": "h264_videotoolbox" if use_vt else "libx264",
+        "qa": qa_info,
+    }
+
+
+def _mp4_son_kontrol(
+    video_yolu: Path,
+    hedef_cozunurluk: str,
+    hedef_sure_sn: float,
+    hedef_bolum_sayisi: int,
+) -> Dict[str, Any]:
+    """Oluşan MP4'ü yükleme öncesi çözünürlük, ses akışı, süre ve chapter açısından doğrular."""
+    ff = imageio_ffmpeg.get_ffmpeg_exe()
+    r = subprocess.run([ff, "-i", str(video_yolu)], capture_output=True, text=True)
+    stderr = r.stderr or ""
+    hatalar: List[str] = []
+
+    if hedef_cozunurluk not in stderr:
+        hatalar.append(f"Beklenen çözünürlük ({hedef_cozunurluk}) bulunamadı")
+    if "Audio: aac" not in stderr:
+        hatalar.append("AAC ses akışı bulunamadı")
+    chapter_sayisi = len(re.findall(r"Chapter #0:\d+:", stderr))
+    if chapter_sayisi < hedef_bolum_sayisi:
+        hatalar.append(f"Chapter sayısı eksik ({chapter_sayisi} < {hedef_bolum_sayisi})")
+
+    gercek_sure_sn = 0.0
+    m_dur = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", stderr)
+    if not m_dur:
+        hatalar.append("MP4 süresi okunamadı")
+    else:
+        gercek_sure_sn = int(m_dur.group(1)) * 3600 + int(m_dur.group(2)) * 60 + float(m_dur.group(3))
+        if abs(gercek_sure_sn - hedef_sure_sn) > 0.8:
+            hatalar.append(f"Süre sapması tespit edildi (gerçek={gercek_sure_sn:.2f}s, hedef={hedef_sure_sn:.2f}s)")
+
+    if hatalar:
+        raise RuntimeError("MP4 Son Kontrol (QA) başarısız: " + " | ".join(hatalar))
+
+    return {
+        "cozunurluk": hedef_cozunurluk,
+        "gercek_sure_sn": round(gercek_sure_sn, 2),
+        "sure_farki_ms": round(abs(gercek_sure_sn - hedef_sure_sn) * 1000.0, 1),
+        "chapter_sayisi": chapter_sayisi,
+        "durum": "GECTI",
     }

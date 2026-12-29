@@ -74,3 +74,25 @@ kategoriler:
 yapay_zeka:
   model: "gemini-flash-lite-latest"
   sicaklik: 0.7
+
+ses:
+  motor: "gemini"
+  elevenlabs_aktif: false
+  gemini_tts:
+    model: "gemini-3.8-flash-tts"
+    yedek_model: "gemini-3.8-flash-lite-tts"
+    transcribe_model: "gemini-transcribe-1"
+    varsayilan_ses: "tr-tr-storyteller-1"
+    varsayilan_stil: "Warm, calm, deeply respectful Istanbul Turkish spiritual narration. Natural steady pace, clear articulation, without audible sighs or heavy inhales."
+    hiz: 0.96
+    ses_haritasi:
+      hadis:
+        ses: "Algenib"
+        hiz: 1.08
+        acilis_stil: "Dignified, resonant, clear Istanbul Turkish narration for a Prophetic Hadith. Crisp, slightly brisker steady pace with warm gravitas, zero sluggishness, without audible sighs."
+        devam_stil: "Steady, authoritative, composed Istanbul Turkish narration. Natural fluent cadence, clear diction, without heavy inhales."
+      dua:
+        ses: "tr-tr-storyteller-1"
+        hiz: 0.96
+        acilis_stil: "Sincere, serene, velvety Istanbul Turkish prayer tone. Gentle reverence and warm clarity, without audible sighs."
+        devam_stil: "Heartfelt, peaceful, contemplative Istanbul Turkish supplication. Soft warmth and clean phrasing without heavy inhales."
