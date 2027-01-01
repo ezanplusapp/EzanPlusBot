@@ -2632,9 +2632,9 @@
     "kuran_boyutu": "'İnsanlar size karşı toplandı, onlardan korkun' dendiğinde imanları daha da artan sadıkların tavrıdır.",
     "hayat_dersi": "Korkuya değil imana teslim olup adaletin ve hakkın yanında cesurca durabilmektir.",
     "ayet_ref": "Âl-i İmrân Sûresi, 173. Âyet",
-    "paylasildi_mi": false,
-    "paylasim_sayisi": 0,
-    "son_paylasim": null
+    "paylasildi_mi": true,
+    "paylasim_sayisi": 2,
+    "son_paylasim": "2027-01-01 05:33:31"
   },
   {
     "id": 182,
