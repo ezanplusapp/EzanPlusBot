@@ -127,7 +127,7 @@ def _nida_birlestir(raw_tr: List[str], ar_words: List[str]) -> List[str]:
     i = 0
     while i < len(raw_tr):
         cur = raw_tr[i]
-        if excess > 0 and cur.lower() == "yâ" and i + 1 < len(raw_tr):
+        if excess > 0 and cur.lower() in ("yâ", "veyâ", "feyâ") and i + 1 < len(raw_tr):
             nxt = raw_tr[i + 1]
             if "-" in nxt:
                 first_part, rest = nxt.split("-", 1)
@@ -192,38 +192,84 @@ def _sure_zaman_yukle(sure_no: int) -> Dict[str, Any]:
     return veri
 
 
+def _mp3_sure_ms_getir(sure_no: int) -> Optional[float]:
+    """Yerel önbellekteki sûre MP3 dosyasının gerçek süresini milisaniye cinsinden döner."""
+    p = HATIM_SES_CACHE / f"sure_{sure_no}.mp3"
+    if not p.exists():
+        return None
+    ff = imageio_ffmpeg.get_ffmpeg_exe()
+    r = subprocess.run([ff, "-i", str(p)], capture_output=True, text=True)
+    m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", r.stderr or "")
+    if not m:
+        return None
+    return (int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))) * 1000.0
+
+
 def cuz_zaman_cizelgesi_kur(cuz_no: int) -> Tuple[List[Dict[str, Any]], float]:
     """
     Verilen cüzün tüm âyetlerini (1..30) yerel sure_*.json milisaniye damgalarıyla birleştirir.
-    Dönüş: (ayet_kayitlari, toplam_sure_sn)
-    Her kayıt: {sure_no, ayet_no, sure_adi_tr, inis_yeri, arapca_metin, meal_elmalili,
-               global_start, global_end, duration, raw_segments, audio_start_ms, audio_end_ms}
+    QuranCDN kaynaklı bozuk timestamp_to / ardışık âyet boşluklarını (örn. 14:17, 60:11-12)
+    ve sûre sonu MP3 taşmalarını (örn. 14:52) otomatik onararak kesintisiz 0.0 ms senkron sağlar.
     """
     ayetler = kuran_db.cuz_ayetleri_getir(cuz_no)
     if not ayetler:
         raise ValueError(f"Cüz {cuz_no} için âyet bulunamadı.")
 
-    cizelge: List[Dict[str, Any]] = []
-    cum_s = 0.0
-    for idx, a in enumerate(ayetler, start=1):
+    # Her âyetin ham zaman bilgisini çek ve aynı sûre içindeki bozuk sınırları onar
+    ham_kayitlar: List[Dict[str, Any]] = []
+    mp3_dur_cache: Dict[int, Optional[float]] = {}
+    for a in ayetler:
         s_no, a_no = int(a["sure_no"]), int(a["ayet_no"])
         sz = _sure_zaman_yukle(s_no)
         v_info = sz.get("verses", {}).get(f"{s_no}:{a_no}", {})
         t_from_ms = float(v_info.get("timestamp_from", 0.0))
         t_to_ms = float(v_info.get("timestamp_to", t_from_ms + 5000.0))
+        valid_segs = [sg for sg in v_info.get("segments", []) if len(sg) >= 3]
+        ham_kayitlar.append({
+            "ayet": a,
+            "s_no": s_no,
+            "a_no": a_no,
+            "t_from_ms": t_from_ms,
+            "t_to_ms": t_to_ms,
+            "valid_segs": valid_segs,
+        })
+
+    # Aynı sûre içi ardışık âyet sınırlarını kesintisiz kilitli hâle getir (0.0 ms boşluk/çakışma!)
+    for i, item in enumerate(ham_kayitlar):
+        s_no = item["s_no"]
+        if i > 0 and ham_kayitlar[i - 1]["s_no"] == s_no:
+            # Önceki âyetin bitişinden kopukluk veya geri taşma varsa sürekli akışa hizala
+            prev_to = ham_kayitlar[i - 1]["t_to_ms"]
+            if item["t_from_ms"] < prev_to:
+                item["t_from_ms"] = prev_to
+        if i + 1 < len(ham_kayitlar) and ham_kayitlar[i + 1]["s_no"] == s_no:
+            nxt_from = ham_kayitlar[i + 1]["t_from_ms"]
+            if nxt_from > item["t_from_ms"] + 250.0:
+                item["t_to_ms"] = nxt_from
+        else:
+            # Sûrenin cüzdeki son âyeti: yerel MP3 önbelleği varsa gerçek dosya sonunu aşma
+            if s_no not in mp3_dur_cache:
+                mp3_dur_cache[s_no] = _mp3_sure_ms_getir(s_no)
+            real_ms = mp3_dur_cache[s_no]
+            if real_ms is not None and item["t_to_ms"] > real_ms:
+                item["t_to_ms"] = max(item["t_from_ms"] + 500.0, real_ms)
+
+    cizelge: List[Dict[str, Any]] = []
+    cum_s = 0.0
+    for idx, item in enumerate(ham_kayitlar, start=1):
+        a = item["ayet"]
+        t_from_ms = item["t_from_ms"]
+        t_to_ms = item["t_to_ms"]
+        valid_segs = item["valid_segs"]
         dur_s = max(0.5, (t_to_ms - t_from_ms) / 1000.0)
 
-        # Segmentleri âyet başlangıcına (segments[0][1] tabanı) göre normalize et
-        raw_segs = v_info.get("segments", [])
         rel_segs: List[Tuple[int, float, float]] = []
-        valid_segs = [sg for sg in raw_segs if len(sg) >= 3]
         base_ms = float(valid_segs[0][1]) if valid_segs else t_from_ms
-        # İlk kelime başlangıcının ses klibi içindeki gerçek ofseti (0 sn ezilmesini önler)
         lead_offset_s = max(0.0, (base_ms - t_from_ms) / 1000.0)
         for sg in valid_segs:
             w_i = int(sg[0])
-            s_s = max(0.0, (float(sg[1]) - t_from_ms) / 1000.0)
-            e_s = max(s_s + 0.05, (float(sg[2]) - t_from_ms) / 1000.0)
+            s_s = max(0.0, min(dur_s - 0.05, (float(sg[1]) - t_from_ms) / 1000.0))
+            e_s = max(s_s + 0.05, min(dur_s, (float(sg[2]) - t_from_ms) / 1000.0))
             rel_segs.append((w_i, round(s_s, 3), round(e_s, 3)))
 
         cizelge.append({
@@ -375,6 +421,36 @@ _CUZ_MANEVI_OZETLER: Dict[int, str] = {
         "8. Cüz; En'âm Sûresi'nin 111–165. âyetleri ile A'râf Sûresi'nin ilk 87 âyetinden oluşur. "
         "Bu bölümde dosdoğru yolun temel ilkeleri, Hz. Âdem'in yaratılışı ve vesveseye karşı uyarılar ile "
         "Hz. Nûh, Hz. Hûd, Hz. Sâlih, Hz. Lût ve Hz. Şuayb kıssaları yer alır."
+    ),
+    9: (
+        "9. Cüz; A'râf Sûresi'nin 88–206. âyetleri ile Enfâl Sûresi'nin ilk 40 âyetinden oluşur. "
+        "Bu bölümde Hz. Mûsâ ile Firavun kıssası, Tûr Dağı'nda mîkât, Elest bezmi (kâlû belâ), "
+        "Kur'an okunurken sessizce dinleme emri ile Bedir zaferinin hikmetleri yer alır."
+    ),
+    10: (
+        "10. Cüz; Enfâl Sûresi'nin 41–75. âyetleri ile Tevbe Sûresi'nin ilk 92 âyetinden oluşur. "
+        "Bu bölümde sabır ve sebat bilinci, müminlerin kardeşliği, mescitlerin imarı, Sevr Mağarası'nda "
+        "tevekkül, zekât ahlâkı ile samimi tövbe üzerine âyetler yer alır."
+    ),
+    11: (
+        "11. Cüz; Tevbe Sûresi'nin 93–129. âyetleri, Yûnus Sûresi'nin tamamı ve Hûd Sûresi'nin ilk "
+        "5 âyetinden oluşur. Bu bölümde sadıklarla beraber olma emri, Kur'an'ın gönüllere şifa oluşu, "
+        "Hz. Nûh, Hz. Mûsâ ve Hz. Yûnus kıssaları ile tevhid ve tevekkül çağrısı yer alır."
+    ),
+    12: (
+        "12. Cüz; Hûd Sûresi'nin 6–123. âyetleri ile Yûsuf Sûresi'nin ilk 52 âyetinden oluşur. "
+        "Bu bölümde Hz. Nûh'un gemisi ve tufan, Hz. Hûd, Hz. Sâlih, Hz. İbrahim ve Hz. Şuayb kıssaları, "
+        "istikamet emri ile Hz. Yûsuf kıssasının başlangıcı yer alır."
+    ),
+    13: (
+        "13. Cüz; Yûsuf Sûresi'nin 53–111. âyetleri ile Ra'd ve İbrâhîm sûrelerinin tamamından oluşur. "
+        "Bu bölümde Hz. Yûsuf'un sabır ve affediciliği, kalplerin Allah'ı anmakla huzur bulacağı müjdesi, "
+        "şükür bilinci ile Hz. İbrahim'in nesli ve Mekke için ettiği dualar yer alır."
+    ),
+    14: (
+        "14. Cüz; Hicr ve Nahl sûrelerinin tamamından oluşur. Bu bölümde Kur'an'ın ilahî muhafaza "
+        "altında olduğu müjdesi, tabiatta Allah'ın sayısız nimetleri, arının hikmeti, adalet ve ihsan "
+        "emri ile hikmetli davet ilkeleri yer alır."
     ),
     30: (
         "30. Cüz (Amme Cüzü), Nebe Sûresi'nden Nâs Sûresi'ne kadar 37 sûreyi kapsar. Diriliş, "
@@ -1584,6 +1660,10 @@ def hatim_cuz_videosu_uret(
     hedef_dir = cikti_dizini or (CIKTI_DIZINI / "hatim_16_9" / f"cuz_{cuz_no:02d}")
     hedef_dir.mkdir(parents=True, exist_ok=True)
     onek = dosya_oneki or (f"cuz_{cuz_no:02d}_onizleme_{res_tag}" if max_sure_sn else f"cuz_{cuz_no:02d}_tam_{res_tag}")
+
+    # 0. Cüzdeki sûre MP3'lerini önce yerel önbelleğe al (gerçek EOF süreleri çizelgeye işlensin)
+    for s_no in sorted({int(a["sure_no"]) for a in kuran_db.cuz_ayetleri_getir(cuz_no)}):
+        _sure_sesi_indir(s_no)
 
     cizelge, toplam_sn = cuz_zaman_cizelgesi_kur(cuz_no)
     bolumler = cuz_bolumlerini_hesapla(cuz_no, cizelge)
