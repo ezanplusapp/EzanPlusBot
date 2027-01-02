@@ -6230,5 +6230,20 @@
     "youtube_post_id": null,
     "facebook_post_id": null,
     "tiktok_post_id": null
+  },
+  {
+    "id": 422,
+    "unique_id": "hadis_1164",
+    "tasarim_versiyonu": "v1",
+    "kategori": "hadis",
+    "kaynak": "Buhârî, Teheccüd 5, Tefsîru sûre (18), 1, İ`tisâm 18, Tevhîd 31; Müslim, Müsâfirîn 206",
+    "baslik": "Buhârî, Teheccüd 5, Tefsîru sûre (18), 1, İ`tisâm 18, Tevhîd 31; Müslim, Müsâfirîn 206",
+    "yayin_zamani": "2027-01-02 08:29:52",
+    "instagram_post_id": "17892275919625026",
+    "instagram_story_post_id": "18178395034459886",
+    "threads_post_id": null,
+    "youtube_post_id": "FrKln9fkSp4",
+    "facebook_post_id": "1180358111475145",
+    "tiktok_post_id": null
   }
 ]
